@@ -1,0 +1,16 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/datos/datos_pieza.gd" id="1"]
+[ext_resource type="Texture2D" path="res://arte/puerta.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+textura = ExtResource("2")
+id = "puerta"
+nombre = "Puerta"
+orden = 2
+costo = {"madera": 3}
+vida = 50
+material = "madera"
+bloquea = true
+es_puerta = true

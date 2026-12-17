@@ -1,0 +1,15 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/datos/datos_recurso.gd" id="1"]
+[ext_resource type="Texture2D" path="res://arte/bote.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+textura = ExtResource("2")
+id = "bote"
+letra = "B"
+nombre = "Bote de basura"
+recurso = "chatarra"
+cantidad = 3
+ancho = 1
+solido = true

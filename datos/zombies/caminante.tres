@@ -1,0 +1,18 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/datos/datos_zombie.gd" id="1"]
+[ext_resource type="Texture2D" path="res://arte/caminante.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+textura = ExtResource("2")
+id = "caminante"
+nombre = "Caminante"
+vida = 30
+velocidad = 22.0
+dano = 10
+dano_estructura = 9
+pausa_ataque = 1.1
+desde_noche = 1
+peso = 3.0
+costo_muro = 6.0

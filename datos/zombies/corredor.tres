@@ -1,0 +1,18 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/datos/datos_zombie.gd" id="1"]
+[ext_resource type="Texture2D" path="res://arte/corredor.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+textura = ExtResource("2")
+id = "corredor"
+nombre = "Corredor"
+vida = 18
+velocidad = 46.0
+dano = 8
+dano_estructura = 5
+pausa_ataque = 0.7
+desde_noche = 3
+peso = 1.0
+costo_muro = 40.0
