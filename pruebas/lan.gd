@@ -87,6 +87,8 @@ func orden(codigo: String, datos: Array) -> void:
 			m.hud.set_process(datos[0] == Vector2.ZERO)
 			m.jugador.mover = datos[0]
 		"golpear": m.jugador.golpear()
+		"mascota": m.hud.usar_mascota()
+		"ve_mascota": r = [m.mascotas.nodo(m.jugadores[datos[0]]) != null, m.mascotas.nodo(m.jugadores[datos[0]]) != null and m.mascotas.nodo(m.jugadores[datos[0]]).ocupada(), m.get_children().any(func(n: Node) -> bool: return n is AdiosMascota)]
 		"construir": r = m.construir(m.piezas[datos[0]], datos[1])
 		"interactuar": m.interactuar()
 		"arma": m.hud.elegir_arma(datos[0])
@@ -129,7 +131,7 @@ func resumen() -> Dictionary:
 	var q := {}
 	var ids := m.jugadores.keys()
 	ids.sort()
-	for id in ids: q[id] = [m.jugadores[id].armas.map(func(x: Dictionary) -> String: return "%s %d" % [x.id, x.usos]), m.jugadores[id].activa, m.jugadores[id].aguas]
+	for id in ids: q[id] = [m.jugadores[id].armas.map(func(x: Dictionary) -> String: return "%s %d" % [x.id, x.usos]), m.jugadores[id].activa, m.jugadores[id].aguas, m.jugadores[id].mascota]
 	return { "dificultad": m.dificultad.id, "hallazgos": hash(h), "nh": h.size(), "equipos": str(q), "estructuras": hash(e), "n": e.size(), "recursos": hash(r), "inventario": m.inventario.duplicate(), "mejoras": m.mejoras.keys(),
 		"numero": m.ciclo.numero, "fase": m.ciclo.fase, "zombies": m.zombies_vivos(), "jugadores": j,
 		"capacidad": m.capacidad(), "ventana": m.hud._ventana != null, "estado": m.hud._estado.text }
@@ -264,6 +266,29 @@ func anfitrion() -> void:
 	ok(m.jugadores[beto].aguas == ["jamaica"] and m.jugadores[beto].vida > 110.0, "Beto compra jamaica")
 	await comparar([ana, beto], "Con armas y aguas")
 
+	print("Mascotas en red")
+	m.mascotas.soltar(m.jugadores[beto].position + Vector2(16, 0), "gato")
+	await esperar(0.3)
+	await pedir(beto, "mover", [m.hallazgos.lista.values().back().position])
+	await esperar(0.2)
+	await pedir(beto, "interactuar")
+	await esperar(0.3)
+	ok(m.jugadores[beto].mascota.get("id", "") == "gato" and (await pedir(ana, "ve_mascota", [beto]))[0], "Beto adopta al gato y Ana lo ve")
+	for i in 12: m.soltar_zombie(m.tipos_zombie["caminante"], m.jugadores[beto].position + Vector2.from_angle(i * 0.52) * 70.0, true)
+	await pedir(beto, "mascota")
+	await esperar(0.5)
+	ok((await pedir(ana, "ve_mascota", [beto]))[1], "Ana ve el láser mientras dispara")
+	await esperar(2.0)
+	ok(m.zombies_vivos() <= 2 and int(m.jugadores[beto].mascota.usos) == 4, "el láser limpia la zona (quedan %d)" % m.zombies_vivos())
+	await comparar([ana, beto], "Con mascota")
+	m.jugadores[beto].mascota.usos = 1
+	m.jugadores[beto].avisar_equipo()
+	await esperar(6.0)
+	await pedir(beto, "mascota")
+	await esperar(2.6)
+	ok(m.jugadores[beto].mascota.is_empty() and (await pedir(ana, "ve_mascota", [beto]))[2], "al acabarse los usos, Ana la ve irse")
+	for q in m.zombies: q.apagar()
+
 	print("Caer y levantarse")
 	await pedir(ana, "mover", [Mundo.centro(base + Vector2i(1, 0))])
 	await pedir(beto, "mover", [Mundo.centro(base + Vector2i(2, 0))])
@@ -289,18 +314,18 @@ func anfitrion() -> void:
 	var cris := id_de("Cris")
 	await comparar([ana, beto, cris], "Con cuatro")
 
-	print("Horda de 50 con cuatro jugadores")
+	print("Horda de 140 con cuatro jugadores")
 	for j: Jugador in m.jugadores.values(): j.vida = 5000.0 # Que aguanten: aquí se mide la red
 	for y in range(-3, 4):
 		for x in range(-3, 4):
 			if maxi(absi(x), absi(y)) == 3: m.poner_estructura(m.piezas["muro"], base + Vector2i(x, y))
 	await pedir(beto, "mover", [Mundo.centro(base + Vector2i(1, -1))])
 	await pedir(cris, "mover", [Mundo.centro(base + Vector2i(0, 1))])
-	for i in 50:
+	for i in 140:
 		m.soltar_zombie(m.tipos_zombie["corredor" if i % 3 == 0 else "caminante"], m._punto_de_salida(), true)
 	await esperar(4.0)
 	var peso := m._tomar_foto().size()
-	print("         un paquete con 50 zombies pesa %d bytes; %.1f KB/s por jugador" % [peso, peso * Mundo.FOTOS_POR_SEGUNDO / 1024.0])
+	print("         un paquete con %d zombies pesa %d bytes; %.1f KB/s por jugador" % [m.zombies_vivos(), peso, peso * Mundo.FOTOS_POR_SEGUNDO / 1024.0])
 	ok(peso < 1300, "cabe en un paquete de red")
 	await esperar(9.0)
 	for q in m.zombies: q.set_physics_process(false)

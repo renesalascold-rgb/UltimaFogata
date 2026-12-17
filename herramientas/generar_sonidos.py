@@ -43,3 +43,18 @@ s('hallazgo',np.concatenate([env(cuad(np.full(int(F*.09),f)),p=1) for f in (523,
 s('agua',np.concatenate([env(np.sin(2*np.pi*np.cumsum(np.geomspace(300,700,int(F*.09)))/F),p=1) for _ in range(3)]),.35)
 s('quiebre',np.concatenate([env(ruido(.08,3),p=2),env(desliza(700,90,.3),p=1.5)]),.45)
 s('meteoro',np.concatenate([env(desliza(1800,120,.7)*.3+ruido(.7,3)*np.linspace(.1,1,int(F*.7)),a=.1,p=.2),env(ruido(.8,9)+.6*desliza(120,25,.8),p=2)]),.6)
+# Mascotas
+def voz(fs,d,r=.15,w=.5):
+    f=np.interp(np.linspace(0,1,int(F*d)),np.linspace(0,1,len(fs)),fs); ph=np.cumsum(f)/F
+    return np.where(ph%1<w,1.,-1.)*(1-r)+r*g.uniform(-1,1,len(f))
+s('maullido',env(voz([420,760,700,380],.5,.05,.3),a=.05,p=.8),.3)
+s('ladrido',np.concatenate([env(voz([300,520,180],.16,.4),p=1.5),np.zeros(1200)]*1),.5)
+s('cacareo',np.concatenate([env(voz([620,700,560],.08,.1,.25),p=1) for _ in range(3)]+[env(voz([700,1050,620],.28,.1,.25),p=1)]),.3)
+x=t(.7); s('burbuja',env(np.sin(2*np.pi*np.cumsum(300+260*np.abs(np.sin(2*np.pi*5*x))+200*x)/F),a=.03,p=.8),.35)
+s('rebuzno',np.concatenate([env(voz([900,1150],.22,.15,.3),a=.03,p=.5),env(voz([330,260,220],.34,.3,.4),a=.02,p=.7)]*2),.35)
+x=t(.8); s('arrullo',env(np.sin(2*np.pi*np.cumsum(330+60*np.sin(2*np.pi*3.2*x))/F)*(.6+.4*np.sin(2*np.pi*24*x)),a=.06,p=.7),.35)
+x=t(1.8); s('gong',env(np.sin(2*np.pi*110*x)+.6*np.sin(2*np.pi*164*x)+.4*np.sin(2*np.pi*271*x),a=.004,p=2.2),.45)
+x=t(.75); f=95+45*np.sin(2*np.pi*9*x)-40*x; s('pedo',env((((np.cumsum(f)/F)%1)*2-1)*(.6+.4*np.sign(np.sin(2*np.pi*31*x)))+.25*ruido(.75,9),a=.01,p=.6),.5)
+x=t(.9); s('motor',env(((np.cumsum(55+60*np.abs(np.sin(2*np.pi*2.2*x))+90*x)/F)%1*2-1)+.3*ruido(.9,6),a=.05,p=.3),.4)
+x=t(1.2); s('ovni',env(np.sin(2*np.pi*np.cumsum(520+220*np.sin(2*np.pi*7*x))/F),a=.15,p=.5),.3)
+s('plaf',env(ruido(.16,12)+.5*desliza(240,70,.16),p=2.5),.45)

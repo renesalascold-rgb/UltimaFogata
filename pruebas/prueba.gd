@@ -146,7 +146,9 @@ func _ready() -> void:
 	m.poner_estructura(m.piezas["puerta"], base + Vector2i(0, 2))
 	var z := m.soltar_zombie(m.tipos_zombie["caminante"], Mundo.centro(base + Vector2i(0, 3)), false)
 	z.set_physics_process(false)
-	ok(z.test_move(z.transform, Vector2(0, -14)), "detiene al zombie")
+	z._mover(Vector2(0, -7))
+	z._mover(Vector2(0, -7))
+	ok(Mundo.a_celda(z.position) == base + Vector2i(0, 3), "detiene al zombie")
 	z.apagar()
 	m.jugador.position = Mundo.centro(base + Vector2i(0, 1))
 	m.jugador.mover = Vector2.DOWN
@@ -187,6 +189,7 @@ func _ready() -> void:
 	m.jugador.vida = 100.0
 	var t := m.poner_estructura(m.piezas["trampa"], base + Vector2i(-2, 0))
 	z = m.soltar_zombie(m.tipos_zombie["caminante"], t.position, true)
+	z.vida = 30
 	z.set_physics_process(false)
 	await esperar(0.2)
 	ok(z.vida == 18 and t.danada(), "la trampa hiere y se gasta (vida %d)" % z.vida)
@@ -235,9 +238,10 @@ func _ready() -> void:
 
 	await _armas()
 
+	await _mascotas()
 	await _dificultades()
 
-	print("Noche completa con 50 zombies")
+	print("Noche completa con 140 zombies")
 	await nuevo()
 	sin_zombies()
 	cerco(base, Vector2i(0, 2))
@@ -245,8 +249,7 @@ func _ready() -> void:
 	m.poner_estructura(m.piezas["banco"], base + Vector2i(-1, -1))
 	m.poner_estructura(m.piezas["trampa"], base + Vector2i(0, 2))
 	m.ciclo.numero = 12
-	m.ciclo.zombies_por_noche = 4
-	ok(m.ciclo.tamano_horda() == 50, "horda de la noche 12 = 50")
+	ok(m.ciclo.tamano_horda() == 140, "horda de la noche 12 = 140")
 	m.ciclo.fase = Ciclo.Fase.ATARDECER
 	m.ciclo.oleadas = [0.0] as Array[float]
 	m.jugador.vida = 100000.0
@@ -497,3 +500,68 @@ func _dificultades() -> void:
 	menu.queue_free()
 	Juego.elegir_dificultad("media")
 	Juego.records = {}
+
+
+# --- Mascotas -------------------------------------------------------------------------
+
+func _mascotas() -> void:
+	print("Mascotas")
+	await nuevo()
+	m.ciclo.set_process(false)
+	m._terminada = true
+	m.jugador.hambre_por_segundo = 0.0
+	sin_zombies()
+	for h in m.hallazgos.lista.values(): m.hallazgos.borrar(h.id)
+	var j := m.jugador
+	ok(m.mascotas_datos.size() == 7, "hay 7 mascotas")
+	# Rareza: se simulan muchas muertes sin tocar el mapa.
+	Juego.sin_mascota = 0
+	m.mascotas.una_en = 1000000
+	for i in 999: m.mascotas.zombie_eliminado(j.position)
+	ok(m.hallazgos.lista.is_empty() and m.mascotas.faltan() == 1, "a los 999 todavía nada")
+	m.mascotas.zombie_eliminado(j.position)
+	ok(m.hallazgos.lista.size() == 1 and Juego.sin_mascota == 0, "al zombie 1000 sale segura y la cuenta vuelve a cero")
+	var caja: Hallazgo = m.hallazgos.lista.values()[0]
+	j.position = caja.position
+	m.interactuar()
+	ok(not j.mascota.is_empty() and int(j.mascota.usos) == 5 and m.mascotas.nodo(j) != null and m.hallazgos.lista.is_empty(), "se adopta tocando la caja")
+	await esperar(0.2)
+	ok(m.hud._mascota.visible, "aparece su botón")
+	j.position = Mundo.centro(m.mapa.inicio)
+	for d: DatosMascota in m.mascotas_datos.values():
+		j.adoptar(d.id)
+		j.vida = 60.0
+		j.escudo = 0.0 if d.id == "ajolote" else 30.0
+		sin_zombies()
+		for i in 40:
+			m.soltar_zombie(m.tipos_zombie["caminante"], j.position + Vector2.from_angle(i * 2.4) * (35.0 + i * 2.0), true)
+		var muro := m.poner_estructura(m.piezas["muro"], m.mapa.inicio + Vector2i(3, 0))
+		muro.recibir_dano(30)
+		j.pausa_mascota = 0.0
+		m.hud.usar_mascota()
+		if d.id in ["perro", "tortuga"]:
+			await esperar(0.5)
+			ok(m.zombies.any(func(z: Zombie) -> bool: return z.vivo() and z._paro > 0.0), "%s: los deja quietos" % d.nombre)
+		await esperar(d.dura + 0.2)
+		var quedan := m.zombies_vivos()
+		if d.id == "ajolote":
+			ok(j.vida >= 100.0 and j.escudo > 3.0 and not muro.danada(), "%s: cura, da escudo y repara" % d.nombre)
+		elif d.id != "tortuga":
+			ok(quedan < 40, "%s: elimina a %d de 40" % [d.nombre, 40 - quedan])
+		ok(int(j.mascota.usos) == 4, "%s: le quedan 4 usos" % d.nombre)
+		m.hud.usar_mascota()
+		ok(int(j.mascota.usos) == 4, "%s: hay que esperar para repetir" % d.nombre) if d.id == "gato" else null
+		j.mascota.usos = 1
+		j.pausa_mascota = 0.0
+		m.hud.usar_mascota()
+		await esperar(d.dura + 0.3)
+		ok(j.mascota.is_empty() and m.get_children().any(func(n: Node) -> bool: return n is AdiosMascota), "%s: al quinto uso se va" % d.nombre)
+		await esperar(0.1)
+	await esperar(4.8)
+	ok(not m.get_children().any(func(n: Node) -> bool: return n is AdiosMascota), "las despedidas terminan solas")
+	j.adoptar("gato")
+	m.guardar()
+	await nuevo(true)
+	ok(m.jugador.mascota.get("id", "") == "gato" and m.mascotas.nodo(m.jugador) != null, "se guarda con la partida")
+	Juego.borrar_partida()
+	Juego.sin_mascota = 0

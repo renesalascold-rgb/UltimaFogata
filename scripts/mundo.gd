@@ -28,6 +28,8 @@ var tipos_recurso := {}
 var recetas := {}
 var armas := {}
 var aguas := {}
+var mascotas_datos := {}
+static var SIN_SOMBRA := _sin_sombra()
 var dificultad: DatosDificultad
 var equipos := {} ## Armas y aguas de quien se fue, por nombre, por si vuelve
 var mapa: Mapa
@@ -41,7 +43,11 @@ var rutas := {} ## id del tipo de zombie → AStarGrid2D
 var muertos_noche := 0
 var muertos_total := 0
 var piezas_perdidas := 0
+var solidos := PackedByteArray() ## Por casilla: 0 libre, 1 pared u objeto, 2 pieza que bloquea
+var vivos := 0 ## Zombies vivos, contados junto con la malla
+var _malla := {} ## Casilla → zombies que están ahí; se rehace varias veces por segundo
 var _cola_rutas: Array[Zombie] = []
+var _en_cola := {}
 var _pendientes: Array[int] = [] ## Zombies por oleada que faltan por salir
 var _por_salir := 0
 var _pausa_salida := 0.0
@@ -69,6 +75,7 @@ var _terminada := false
 @onready var hud: Hud = $Hud
 @onready var combate: Combate = $Combate
 @onready var hallazgos: Hallazgos = $Hallazgos
+@onready var mascotas: Mascotas = $Mascotas
 
 
 static func a_celda(p: Vector2) -> Vector2i:
@@ -90,6 +97,8 @@ func _ready() -> void:
 	ciclo.dificultad = dificultad
 	combate.mundo = self
 	hallazgos.mundo = self
+	mascotas_datos = Juego.cargar_datos("res://datos/mascotas")
+	mascotas.mundo = self
 	es_servidor = Red.soy_anfitrion()
 	sincronizado = es_servidor
 	ciclo.replica = not es_servidor
@@ -120,6 +129,9 @@ func _ready() -> void:
 		_zombies_sueltos()
 		if guardada.is_empty():
 			hallazgos.amanecer(1)
+		if Juego.regalo:
+			Juego.regalo = false
+			mascotas.soltar(jugador.position + Vector2(24, 0))
 		# Los que cargaron más rápido que el anfitrión.
 		for id in Red.listos:
 			entra(id)
@@ -176,6 +188,7 @@ func quitar_jugador(id: int) -> void:
 	ciclo.jugadores = jugadores.size()
 	if sincronizado:
 		hud.aviso("%s se fue" % j.nombre)
+	mascotas.quitar(j)
 	j.queue_free()
 	inventario_cambiado.emit()
 
@@ -301,6 +314,7 @@ func imponer_almacen(nuevo: Dictionary, lista: Array) -> void:
 func _crear_mapa() -> void:
 	mapa = Mapa.new("res://datos/mapa.txt")
 	tamano = mapa.tamano
+	solidos.resize(tamano.x * tamano.y)
 	for id in tipos_zombie:
 		var a := AStarGrid2D.new()
 		a.region = Rect2i(Vector2i.ZERO, tamano)
@@ -347,7 +361,19 @@ func _crear_mapa() -> void:
 	camara.limit_bottom = int(tam.y)
 
 
+## Rápido a propósito: los zombies lo llaman miles de veces por segundo.
+func solido_en(x: float, y: float) -> bool:
+	var cx := int(x) >> 4
+	var cy := int(y) >> 4
+	if x < 0.0 or y < 0.0 or cx >= tamano.x or cy >= tamano.y:
+		return true
+	return solidos[cy * tamano.x + cx] != 0
+
+
 func _marcar_solido(c: Vector2i) -> void:
+	if not mapa.dentro(c):
+		return
+	solidos[c.y * tamano.x + c.x] = 1
 	for a: AStarGrid2D in rutas.values():
 		a.set_point_solid(c)
 
@@ -476,6 +502,7 @@ func quitar_estructura(e: Estructura) -> void:
 ## si hay un hueco cerca y, si no lo hay, ataca lo que le estorba.
 func _actualizar_peso(c: Vector2i) -> void:
 	var e: Estructura = estructuras.get(c)
+	solidos[c.y * tamano.x + c.x] = 2 if e and e.datos.bloquea else 0
 	for id in rutas:
 		var peso := 1.0
 		if e and e.datos.bloquea:
@@ -507,7 +534,7 @@ func fogata_cercana(p: Vector2, radio: float) -> Estructura:
 # --- Interacción ------------------------------------------------------------
 
 ## Lo que el botón Interactuar usaría ahora: [tipo, objeto] o [].
-## tipo: "levantar", "abrir", "tomar", "comprar", "recolectar", "reparar" o "banco".
+## tipo: "levantar", "abrir", "tomar", "comprar", "adoptar", "recolectar", "reparar" o "banco".
 func objetivo(quien: Jugador = jugador) -> Array:
 	var mejor: Array = []
 	var dist := 24.0
@@ -517,7 +544,7 @@ func objetivo(quien: Jugador = jugador) -> Array:
 			return ["levantar", j]
 	var h := hallazgos.cercano(quien.position, 22.0)
 	if h:
-		mejor = ["comprar" if h.tipo == "carrito" else ("tomar" if h.abierto else "abrir"), h]
+		mejor = ["adoptar" if h.tipo == "mascota" else ("comprar" if h.tipo == "carrito" else ("tomar" if h.abierto else "abrir")), h]
 		dist = h.position.distance_to(quien.position)
 	for dy in range(-2, 3):
 		for dx in range(-2, 3):
@@ -545,10 +572,13 @@ func interactuar(nuevo := true) -> void:
 	var o := objetivo()
 	if o.is_empty():
 		return
-	if o[0] in ["banco", "tomar", "comprar"] and not nuevo:
+	if o[0] in ["banco", "tomar", "comprar", "adoptar"] and not nuevo:
 		return
 	if o[0] == "banco":
 		hud.abrir_banco()
+	elif o[0] == "adoptar" and not jugador.mascota.is_empty():
+		Sonido.tocar("error")
+		texto_flotante(jugador.position, "Ya traes mascota", Color("f08a2a"))
 	elif o[0] == "comprar" and hallazgos.motivo_no_comprar(jugador, o[1]) != "":
 		Sonido.tocar("error")
 		texto_flotante(jugador.position, hallazgos.motivo_no_comprar(jugador, o[1]), Color("f08a2a"))
@@ -587,6 +617,8 @@ func ejecutar(id: int, accion: String, datos: Array, pos: Vector2) -> void:
 		"golpe":
 			if d is Vector2 and d.is_finite():
 				combate.atacar(j, d)
+		"mascota":
+			mascotas.usar(j)
 		"arma":
 			if d is int:
 				j.elegir_arma(d)
@@ -639,7 +671,7 @@ func _interactuar(j: Jugador) -> void:
 			if caido.rescate >= caido.toques_rescate - 0.75:
 				caido.levantar(35.0)
 				Canal.efecto("amanecer", caido.position, "¡De pie!", Color("f6d64a"))
-		"abrir", "tomar", "comprar":
+		"abrir", "tomar", "comprar", "adoptar":
 			hallazgos.usar(j, o[1])
 		"recolectar":
 			var r: PuntoRecurso = o[1]
@@ -670,26 +702,60 @@ func zombies_vivos() -> int:
 
 
 func pedir_ruta(z: Zombie) -> void:
-	if not _cola_rutas.has(z):
+	if not _en_cola.has(z):
+		_en_cola[z] = true
 		_cola_rutas.append(z)
 
 
 func _calcular_ruta(z: Zombie) -> void:
 	if z.estado != Zombie.Estado.PERSEGUIR or not is_instance_valid(z.presa):
 		return
-	var a: AStarGrid2D = rutas[z.datos.id]
 	var limite := tamano - Vector2i.ONE
 	var desde := a_celda(z.position).clamp(Vector2i.ZERO, limite)
+	var ahora := Time.get_ticks_msec() / 1000.0
+	# Si un vecino acaba de calcular por aquí, se aprovecha su camino.
+	for o: Zombie in _malla.get(desde, []):
+		if o != z and o.datos == z.datos and o.presa == z.presa and ahora - o.ruta_hora < 0.5 and o.vivo() and a_celda(o.position) == desde:
+			z.ruta = o.ruta.duplicate()
+			return
+	var a: AStarGrid2D = rutas[z.datos.id]
 	var camino := a.get_id_path(desde, a_celda(z.presa.position).clamp(Vector2i.ZERO, limite), true)
 	if camino.size() > 1:
 		camino.pop_front() # La casilla donde ya está
 	z.ruta = camino
+	z.ruta_hora = ahora
+
+
+func _rehacer_malla() -> void:
+	_malla.clear()
+	vivos = 0
+	for z in zombies:
+		if z.vivo():
+			vivos += 1
+			var c := Vector2i(int(z.position.x) >> 4, int(z.position.y) >> 4)
+			if _malla.has(c):
+				_malla[c].append(z)
+			else:
+				_malla[c] = [z]
+
+
+## Zombies en la casilla de un punto y en las ocho de alrededor.
+func cerca_de(p: Vector2) -> Array:
+	var cx := int(p.x) >> 4
+	var cy := int(p.y) >> 4
+	var res := []
+	for y in range(cy - 1, cy + 2):
+		for x in range(cx - 1, cx + 2):
+			var l: Variant = _malla.get(Vector2i(x, y))
+			if l != null:
+				res.append_array(l)
+	return res
 
 
 func separacion(z: Zombie) -> Vector2:
 	var s := Vector2.ZERO
-	for o in zombies:
-		if o != z and o.vivo():
+	for o: Zombie in cerca_de(z.position):
+		if o != z:
 			var d := z.position - o.position
 			if absf(d.x) < 9.0 and absf(d.y) < 9.0:
 				var l := maxf(d.length(), 0.5)
@@ -717,7 +783,7 @@ func _zombies_sueltos() -> void:
 	var libres := ciclo.tope_zombies - 6
 	for i in mapa.zonas.size():
 		var zona: Dictionary = mapa.zonas[i]
-		var cuantos := roundi((zona.peligro * 2 + (mini(ciclo.numero / 2, 3) if zona.peligro > 0 else 0)) * dificultad.sueltos)
+		var cuantos := roundi((zona.peligro * 3 + (mini(ciclo.numero / 2, 3) if zona.peligro > 0 else 0)) * dificultad.sueltos)
 		var intentos := 40
 		while cuantos > 0 and libres > 0 and intentos > 0:
 			intentos -= 1
@@ -804,7 +870,7 @@ func _procesar_horda(delta: float) -> void:
 		Canal.efecto("grunido", jugador.position)
 	_pausa_salida -= delta
 	if _por_salir > 0 and _pausa_salida <= 0.0:
-		_pausa_salida = 0.35
+		_pausa_salida = 0.13
 		if soltar_zombie(_elegir_tipo(), _punto_de_salida(), true):
 			_por_salir -= 1
 	# Si ya no queda ninguno, no se hace esperar al jugador.
@@ -814,7 +880,8 @@ func _procesar_horda(delta: float) -> void:
 			ciclo.avanzar()
 
 
-func zombie_muerto() -> void:
+func zombie_muerto(pos: Vector2) -> void:
+	mascotas.zombie_eliminado(pos)
 	muertos_total += 1
 	if es_noche():
 		muertos_noche += 1
@@ -868,9 +935,14 @@ func _physics_process(delta: float) -> void:
 	if not es_servidor:
 		return
 	for i in mini(RUTAS_POR_CUADRO, _cola_rutas.size()):
-		_calcular_ruta(_cola_rutas.pop_front())
+		var z: Zombie = _cola_rutas.pop_front()
+		_en_cola.erase(z)
+		_calcular_ruta(z)
+	if Engine.get_physics_frames() % 3 == 0:
+		_rehacer_malla()
 	for e: Estructura in a_ras.get_children():
-		e.intentar_trampa(zombies)
+		if e.lista():
+			e.intentar_trampa(cerca_de(e.position))
 	if not Red.listos.is_empty():
 		_difundir(delta)
 
@@ -953,6 +1025,7 @@ func revisar_derrota() -> void:
 		if j.renace > 0.0:
 			return # El café de olla todavía lo levanta
 	_terminada = true
+	Juego.guardar_ajustes()
 	ciclo.set_process(false)
 	Juego.borrar_partida()
 	await get_tree().create_timer(1.6).timeout
@@ -1055,6 +1128,7 @@ func leer_foto(bytes: PackedByteArray) -> void:
 # --- Guardado: cada amanecer --------------------------------------------------
 
 func guardar() -> void:
+	Juego.guardar_ajustes() # La cuenta para la siguiente mascota
 	var d := _empaquetar()
 	d["x"] = jugador.position.x
 	d["y"] = jugador.position.y
@@ -1140,6 +1214,8 @@ func sacudir(fuerza: float) -> void:
 
 
 func sangre(p: Vector2) -> void:
+	if efectos.get_child_count() > 140:
+		return # Con tantos zombies, ya hay suficiente
 	for i in 5:
 		var g := ColorRect.new()
 		g.color = Color("b3202a") if i % 2 else Color("7a1420")
@@ -1154,12 +1230,20 @@ func sangre(p: Vector2) -> void:
 		t.tween_callback(g.queue_free)
 
 
+static func _sin_sombra() -> CanvasItemMaterial:
+	var x := CanvasItemMaterial.new()
+	x.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
+	return x
+
+
 func texto_flotante(p: Vector2, texto: String, color: Color) -> void:
 	var l := Interfaz.etiqueta(texto, 8, color)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.material = SIN_SOMBRA # Que se lea de noche
 	efectos.add_child(l)
-	l.size = Vector2(100, 10)
-	l.position = p + Vector2(-50, -26)
+	l.size = Vector2(140, 10)
+	l.position = p + Vector2(-70, -26)
 	var t := l.create_tween()
-	t.tween_property(l, "position:y", l.position.y - 12.0, 0.6)
+	# Los chistes largos duran más, para que dé tiempo de leerlos.
+	t.tween_property(l, "position:y", l.position.y - 12.0, clampf(texto.length() * 0.085, 0.6, 1.8))
 	t.tween_callback(l.queue_free)

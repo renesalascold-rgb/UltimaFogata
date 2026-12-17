@@ -33,6 +33,9 @@ var con_frio := false
 var armas: Array[Dictionary] = [] ## Hasta dos encontradas: {"c": "arma", "id", "usos", "carga"}
 var activa := 0 ## 0 = bate, 1 o 2 = arma encontrada
 var aguas: Array[String] = [] ## Mejoras compradas; se pierden al caer
+var mascota := {} ## {"id", "usos"} o vacío
+var pausa_mascota := 0.0 ## Espera para volver a usarla
+var escudo := 0.0 ## Segundos sin recibir daño
 var renace := 0.0 ## Segundos para levantarse solo (café de olla)
 var muerto: bool: ## Caído o fuera: no puede actuar y los zombies lo ignoran
 	get: return estado != Estado.ACTIVO
@@ -95,7 +98,7 @@ func tope_vida() -> float:
 
 
 func equipo() -> Dictionary:
-	return { "armas": armas, "activa": activa, "aguas": aguas }
+	return { "armas": armas, "activa": activa, "aguas": aguas, "mascota": mascota }
 
 
 ## Copia armas y aguas: clientes, quien vuelve a entrar y partidas guardadas.
@@ -110,7 +113,16 @@ func imponer_equipo(e: Dictionary) -> void:
 	for x in e.get("aguas", []):
 		if mundo.aguas.has(x):
 			aguas.append(x)
+	var antes_m: String = mascota.get("id", "")
+	mascota = {}
+	var m: Dictionary = e.get("mascota", {})
+	if mundo.mascotas_datos.has(m.get("id", "")):
+		mascota = { "id": m.id, "usos": int(m.usos) }
 	actualizar_arma()
+	if is_node_ready():
+		mundo.mascotas.actualizar(self)
+	if es_local and mundo.hud and mundo.hud.is_node_ready() and mundo.sincronizado and not mascota.is_empty() and mascota.id != antes_m:
+		mundo.hud.llego_mascota(mundo.mascotas_datos[mascota.id])
 	if es_local and mundo.hud and mundo.sincronizado:
 		mundo.hud.cambio_equipo(antes)
 
@@ -119,6 +131,10 @@ func _physics_process(delta: float) -> void:
 	_pausa_golpe = maxf(_pausa_golpe - delta, 0.0)
 	_t_golpe = maxf(_t_golpe - delta, 0.0)
 	_pausa_nada = maxf(_pausa_nada - delta, 0.0)
+	pausa_mascota = maxf(pausa_mascota - delta, 0.0)
+	if escudo > 0.0:
+		escudo = maxf(escudo - delta, 0.0)
+		queue_redraw()
 	_destello.energy = maxf(_destello.energy - delta * 12.0, 0.0)
 	var andar := Vector2.ZERO
 	if es_local:
@@ -212,7 +228,7 @@ func alimentar(llena: float, cura: float) -> void:
 
 
 func recibir_dano(cantidad: int, dir: Vector2) -> void:
-	if muerto:
+	if muerto or escudo > 0.0:
 		return
 	vida -= cantidad
 	ver_herida(dir)
@@ -248,9 +264,19 @@ func curar(cantidad: float) -> void:
 
 func avisar_equipo() -> void:
 	actualizar_arma()
+	mundo.mascotas.actualizar(self)
 	Canal.equipo(id, equipo())
 	if es_local:
 		mundo.hud.cambio_equipo(armas.map(func(x: Dictionary) -> String: return x.id))
+
+
+func adoptar(cual: String) -> void:
+	var d: DatosMascota = mundo.mascotas_datos[cual]
+	mascota = { "id": cual, "usos": d.usos }
+	pausa_mascota = 0.0
+	avisar_equipo()
+	if es_local:
+		mundo.hud.llego_mascota(d)
 
 
 ## Guarda un arma. Si ya trae dos, devuelve la que tenía en la mano para dejarla en el suelo.
@@ -311,6 +337,14 @@ func beber(que: String) -> void:
 	if que == "jamaica":
 		vida += 60.0
 	avisar_equipo()
+
+
+## Burbuja del Ajolote Sanador.
+func _draw() -> void:
+	if escudo > 0.0 and (escudo > 1.5 or int(escudo * 8.0) % 2 == 0):
+		draw_circle(Vector2(0, -4), 13.0, Color(0.6, 0.9, 1.0, 0.2))
+		draw_arc(Vector2(0, -4), 13.0, 0, TAU, 20, Color(0.75, 0.97, 1.0, 0.9), 1.0)
+		draw_rect(Rect2(-6, -13, 3, 2), Color.WHITE)
 
 
 # --- Lo que ven todos ------------------------------------------------------------------

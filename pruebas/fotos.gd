@@ -12,6 +12,10 @@ func _ready() -> void:
 	m.ciclo.set_process(false)
 	m.jugador.hambre_por_segundo = 0.0
 	await get_tree().create_timer(0.5).timeout
+	if "solo=mascotas" in OS.get_cmdline_user_args():
+		await _mascotas(m)
+		get_tree().quit()
+		return
 	var sv := SubViewport.new()
 	sv.size = m.tamano * 16
 	sv.world_2d = get_viewport().world_2d
@@ -79,3 +83,54 @@ func _ready() -> void:
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(ruta.path_join("z_mapa.png"))
 	get_tree().quit()
+
+
+## Cada poder en tres momentos y cada despedida en cuatro.
+func _mascotas(m: Mundo) -> void:
+	var j := m.jugador
+	j.position = Mundo.centro(m.mapa.inicio)
+	m.hud._pista.hide()
+	for x in [["gato", [0.3, 0.9, 1.5]], ["perro", [0.15, 0.5, 1.0]], ["gallina", [0.3, 0.75, 1.6]], ["ajolote", [0.2, 0.45, 0.9]], ["burro", [0.3, 0.9, 1.5]], ["paloma", [0.5, 1.1, 1.9]], ["tortuga", [0.15, 0.4, 1.0]]]:
+		m.ciclo.fase = Ciclo.Fase.NOCHE if x[0] in ["gato", "gallina", "ajolote"] else Ciclo.Fase.DIA
+		m.ciclo.tiempo = 5.0 if x[0] in ["gato", "gallina", "ajolote"] else 30.0
+		m.accesos.assign([2])
+		m._pendientes.assign([5])
+		for z in m.zombies: z.apagar()
+		j.adoptar(x[0])
+		j.vida = 5000.0
+		m.hud._aviso.modulate.a = 0.0
+		if m.hud._aviso_tween: m.hud._aviso_tween.kill()
+		for i in 45:
+			m.soltar_zombie(m.tipos_zombie["corredor" if i % 3 == 0 else "caminante"], j.position + Vector2.from_angle(i * 2.4) * Vector2(1.5, 0.9) * (32.0 + i * 1.6), true)
+		await get_tree().create_timer(0.3).timeout
+		j.vida = 5000.0
+		m.hud.usar_mascota()
+		var t := 0.0
+		for k in 3:
+			await get_tree().create_timer(x[1][k] - t).timeout
+			t = x[1][k]
+			await _toma("m_%s_%d" % [x[0], k])
+		await get_tree().create_timer(m.mascotas_datos[x[0]].dura - t + 0.3).timeout
+		for z in m.zombies: z.apagar()
+		j.vida = 5000.0
+		j.mascota = {}
+		j.avisar_equipo()
+		m.ciclo.fase = Ciclo.Fase.DIA
+		m.ciclo.tiempo = 30.0
+		await get_tree().create_timer(1.0).timeout
+		m.mascotas.ver_adios(x[0], j.position + Vector2(16, 4))
+		t = 0.0
+		for k in 4:
+			var h: float = [0.5, 1.15, 1.9, 2.8][k]
+			await get_tree().create_timer(h - t).timeout
+			t = h
+			await _toma("n_%s_%d" % [x[0], k])
+		await get_tree().create_timer(2.0).timeout
+	m.mascotas.soltar(j.position + Vector2(32, 0), "gato")
+	await get_tree().create_timer(1.6).timeout
+	await _toma("m_caja")
+
+
+func _toma(nombre: String) -> void:
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(ruta.path_join(nombre + ".png"))

@@ -55,6 +55,10 @@ func _process(delta: float) -> void:
 		sprite.frame = int(_anim) % datos.cuadros
 
 
+func lista() -> bool:
+	return datos.dano > 0 and _recarga <= 0.0
+
+
 ## Para trampas: hiere a los zombies que estén encima.
 func intentar_trampa(zombies: Array) -> void:
 	if datos.dano <= 0 or _recarga > 0.0:
@@ -98,6 +102,14 @@ func imponer_vida(nueva: int) -> void:
 		if datos.dano > 0:
 			_recarga = 0.8 # Muestra las púas
 	_actualizar_grietas()
+
+
+## Como nueva.
+func restaurar() -> void:
+	if danada():
+		vida = datos.vida
+		_actualizar_grietas()
+		vida_cambiada.emit(self)
 
 
 func danada() -> bool:

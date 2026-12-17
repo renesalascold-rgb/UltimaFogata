@@ -1,0 +1,16 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/datos/datos_mascota.gd" id="1"]
+[ext_resource type="Texture2D" path="res://arte/mascota_burro.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+textura = ExtResource("2")
+id = "burro"
+nombre = "Burro Pateador"
+descripcion = "Estampida de ida y vuelta"
+pista = "Una caja que rebuzna"
+voz = "ííí-jaa"
+sonido = "rebuzno"
+dura = 1.7
+color = Color(0.847, 0.824, 0.800, 1)

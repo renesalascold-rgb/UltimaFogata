@@ -1,0 +1,16 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/datos/datos_mascota.gd" id="1"]
+[ext_resource type="Texture2D" path="res://arte/mascota_gallina.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+textura = ExtResource("2")
+id = "gallina"
+nombre = "Doña Clueca"
+descripcion = "Pone ocho huevos bomba"
+pista = "Una caja que cacarea"
+voz = "coc coc"
+sonido = "cacareo"
+dura = 2.6
+color = Color(1.000, 0.843, 0.353, 1)

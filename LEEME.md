@@ -6,7 +6,7 @@ Supervivencia zombie en pixel art para Android. Prototipo, etapa 1. Hecho en God
 1. Descarga Godot 4.8 (versión estándar, no .NET) de https://godotengine.org
 2. En Godot: Importar > elige `project.godot` > Importar y editar.
 3. F5 para jugar. En la computadora: WASD o flechas, Espacio golpea, E interactúa,
-   B construye, F come, 1 2 3 cambian de arma, Esc pausa. El ratón funciona como un dedo.
+   B construye, F come, 1 2 3 cambian de arma, R usa la mascota, Esc pausa. El ratón funciona como un dedo.
 
 ## Cambiar cosas sin programar
 | Quiero cambiar | Dónde |
@@ -20,6 +20,8 @@ Supervivencia zombie en pixel art para Android. Prototipo, etapa 1. Hecho en God
 | Armas: daño, alcance, usos, rareza | `datos/armas/*.tres` |
 | Aguas frescas | `datos/aguas/*.tres` |
 | Cuántos escondites, carritos y meteoritos salen | `escenas/mundo.tscn`, nodo Hallazgos |
+| Mascotas: usos, espera, frases | `datos/mascotas/*.tres` |
+| Cada cuántos zombies sale una mascota | `escenas/mundo.tscn`, nodo Mascotas |
 | Mejoras del banco | `datos/recetas/*.tres` |
 | El mapa | `datos/mapa.txt` |
 | Farolas, bancas y demás | `datos/adornos/*.tres` |
@@ -53,7 +55,13 @@ Por Bluetooth, sin probar: activar "Anclaje a red por Bluetooth" en el anfitrió
 La primera revisa las reglas, la segunda abre varios juegos conectados por LAN y la tercera juega partidas sola
 para medir la dificultad. La primera y la tercera borran la partida guardada y el récord de esa computadora.
 
+## Mascotas
+Cada zombie eliminado tiene 1 oportunidad en 1000 de soltar una caja con hoyitos, y a los 1000 sale segura.
+La cuenta sigue de una partida a otra. Cada mascota tiene 5 usos y luego se va.
+Para probarlas sin esperar: en el menú, toca 7 veces la fogata; la siguiente partida empieza con una al lado.
+
 ## Antes de publicar
+- Quitar el truco de la fogata: `TRUCO := false` en `scripts/menu.gd`.
 - El identificador `com.rene.ultimafogata` ya no se puede cambiar una vez publicado.
 - `herramientas/prueba.keystore` es solo para probar. Google Play necesita tu propia llave.
 - Para Google Play: formato AAB con compilación Gradle.

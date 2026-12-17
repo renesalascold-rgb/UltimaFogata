@@ -11,10 +11,10 @@ enum Fase { DIA, ATARDECER, NOCHE, AMANECER }
 @export var noche := 120.0
 
 @export_group("Horda")
-@export var zombies_primera_noche := 6
-@export var zombies_por_noche := 5
+@export var zombies_primera_noche := 14
+@export var zombies_por_noche := 12
 @export var extra_por_companero := 0.6 ## Horda: 0.6 = 60 % más por cada jugador adicional
-@export var tope_zombies := 50
+@export var tope_zombies := 140
 ## Vida y daño extra de los zombies por cada noche (0.08 = 8 % más)
 @export var vida_extra := 0.08
 @export var dano_extra := 0.02

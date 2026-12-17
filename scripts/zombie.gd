@@ -1,11 +1,15 @@
-class_name Zombie extends CharacterBody2D
+class_name Zombie extends Node2D
 ## Zombie reutilizable: se activa y se apaga en lugar de crearse y borrarse.
+## No usa la física de Godot: choca contra la cuadrícula del mundo, que cuesta mucho menos.
+## Así caben más de cien a la vez en un celular.
 
 enum Estado { INACTIVO, VAGAR, PERSEGUIR, MURIENDO }
 
 const VISTA := 64.0 ## A qué distancia nota al jugador de día
 const VISTA_FOGATA := 150.0 ## La luz los atrae desde más lejos
 const ALCANCE := 13.0
+const RADIO := 4.0
+const LEJOS := 250.0 ## Más allá de esto se actualiza uno de cada cuatro cuadros
 
 var mundo: Mundo
 var indice := 0 ## Su lugar en mundo.zombies; es el mismo en todos los aparatos
@@ -17,6 +21,7 @@ var ruta: Array[Vector2i] = []
 var _fuego := 0.0 ## Segundos que le quedan ardiendo
 var _hielo := 0.0
 var _tic := 0.0
+var _paro := 0.0 ## Segundos sin poder moverse ni atacar
 var herido := false ## Se avisa una vez a los clientes
 var _pausa_ruta := 0.0
 var _pausa_ataque := 0.0
@@ -28,6 +33,9 @@ var _dir := Vector2.DOWN
 var _destino := Vector2.ZERO
 var _pausa_vagar := 0.0
 var _atorado := 0.0
+var _brillo := 0.0 ## Destello blanco al recibir un golpe
+var _cada := 1
+var ruta_hora := -9.0 ## Cuándo calculó su ruta; los vecinos la copian
 
 var _red_pos := Vector2.ZERO
 
@@ -49,8 +57,12 @@ func activar(tipo: DatosZombie, pos: Vector2, perseguir: bool) -> void:
 	_destino = pos
 	_anim = randf() * 4.0
 	presa = null
+	_cada = 1
+	_brillo = 0.0
+	ruta_hora = -9.0
 	_fuego = 0.0
 	_hielo = 0.0
+	_paro = 0.0
 	sprite.self_modulate = Color.WHITE
 	show()
 	set_physics_process(true)
@@ -77,7 +89,7 @@ func recibir_dano(cantidad: int, empuje: Vector2) -> void:
 	Canal.sangre(position)
 	if vida <= 0:
 		morir()
-		mundo.zombie_muerto()
+		mundo.zombie_muerto(position)
 	else:
 		herido = true
 		_brillar()
@@ -91,6 +103,12 @@ func quemar(segundos: float) -> void:
 func congelar(segundos: float) -> void:
 	_hielo = maxf(_hielo, segundos)
 	_fuego = 0.0
+
+
+## Lo deja quieto (ladrido, tortuga). Se pinta de azul, como congelado.
+func paralizar(segundos: float) -> void:
+	_paro = maxf(_paro, segundos)
+	congelar(segundos)
 
 
 func ardiendo() -> bool:
@@ -115,8 +133,33 @@ func _tenir(fuego: bool, hielo: bool) -> void:
 
 
 func _brillar() -> void:
+	_brillo = 1.0
 	sprite.modulate = Color(2.2, 1.6, 1.6)
-	create_tween().tween_property(sprite, "modulate", Color.WHITE, 0.15)
+
+
+func _apagar_brillo(delta: float) -> void:
+	if _brillo > 0.0:
+		_brillo = maxf(_brillo - delta * 7.0, 0.0)
+		sprite.modulate = Color.WHITE.lerp(Color(2.2, 1.6, 1.6), _brillo)
+
+
+## Avanza sin meterse en paredes, muebles ni muros. Prueba cada eje por separado para resbalar.
+func _mover(paso: Vector2) -> void:
+	var p := position
+	if not mundo.solido_en(p.x, p.y):
+		if paso.x != 0.0:
+			var x := p.x + paso.x + signf(paso.x) * RADIO
+			if mundo.solido_en(x, p.y - RADIO + 1.0) or mundo.solido_en(x, p.y + RADIO - 1.0):
+				paso.x = 0.0
+		p.x += paso.x
+		if paso.y != 0.0:
+			var y := p.y + paso.y + signf(paso.y) * RADIO
+			if mundo.solido_en(p.x - RADIO + 1.0, y) or mundo.solido_en(p.x + RADIO - 1.0, y):
+				paso.y = 0.0
+		p.y += paso.y
+	else:
+		p += paso # Quedó dentro de algo: que pueda salir
+	position = p
 
 
 ## En los clientes: copia lo que manda el anfitrión.
@@ -140,6 +183,7 @@ func seguir(tipo: DatosZombie, pos: Vector2, cuadro: int, volteado: bool, murien
 
 
 func _process(delta: float) -> void:
+	_apagar_brillo(delta)
 	position = position.lerp(_red_pos, 1.0 - exp(-14.0 * delta))
 	if estado == Estado.MURIENDO:
 		_anim += delta
@@ -160,6 +204,12 @@ func _physics_process(delta: float) -> void:
 			apagar()
 		return
 
+	# Los que están lejos de todos se actualizan menos seguido, con pasos más grandes.
+	var turno := Engine.get_physics_frames() + indice
+	if turno % _cada != 0:
+		return
+	delta *= _cada
+	_apagar_brillo(delta)
 	_hielo = maxf(_hielo - delta, 0.0)
 	if _fuego > 0.0:
 		_fuego -= delta
@@ -170,18 +220,22 @@ func _physics_process(delta: float) -> void:
 			if estado == Estado.MURIENDO:
 				return
 	_tenir(_fuego > 0.0, _hielo > 0.0)
+	_paro = maxf(_paro - delta, 0.0)
 	_pausa_ataque = maxf(_pausa_ataque - delta, 0.0)
 	_tiempo_ataque = maxf(_tiempo_ataque - delta, 0.0)
 	var querer := Vector2.ZERO
-	if _tiempo_ataque <= 0.0:
+	if _tiempo_ataque <= 0.0 and _paro <= 0.0:
 		querer = _perseguir(delta) if estado == Estado.PERSEGUIR else _vagar(delta)
 
-	if (Engine.get_physics_frames() + get_index()) % 4 == 0:
+	if turno % 4 == 0:
 		_separacion = mundo.separacion(self)
+		if turno % 12 == 0:
+			# Con mucha gente, 30 veces por segundo bastan: a esta velocidad no se nota.
+			_cada = 4 if mundo._lejania(position) > LEJOS else (2 if mundo.vivos > 50 else 1)
 	var antes := position
-	velocity = querer + _empuje + (_separacion if querer != Vector2.ZERO else Vector2.ZERO)
+	var paso := querer + _empuje + (_separacion if querer != Vector2.ZERO else Vector2.ZERO)
 	_empuje = _empuje.move_toward(Vector2.ZERO, 500.0 * delta)
-	move_and_slide()
+	_mover(paso * delta)
 
 	# Si quiere avanzar y no puede, busca otro camino.
 	if querer != Vector2.ZERO and position.distance_to(antes) < querer.length() * delta * 0.2:

@@ -161,6 +161,26 @@ func _equipo(id: int, e: Dictionary) -> void:
 		mundo.jugadores[id].imponer_equipo(e)
 
 
+func mascota_poder(id: int, cual: String, pts: PackedVector2Array, ang: float) -> void:
+	_a_todos(&"_mascota_poder", [id, cual, pts, ang])
+
+
+@rpc("authority", "reliable")
+func _mascota_poder(id: int, cual: String, pts: PackedVector2Array, ang: float) -> void:
+	if mundo and mundo.jugadores.has(id):
+		mundo.mascotas.ver_poder(mundo.jugadores[id], cual, pts, ang)
+
+
+func mascota_adios(cual: String, pos: Vector2) -> void:
+	_a_todos(&"_mascota_adios", [cual, pos])
+
+
+@rpc("authority", "reliable")
+func _mascota_adios(cual: String, pos: Vector2) -> void:
+	if mundo:
+		mundo.mascotas.ver_adios(cual, pos)
+
+
 func hallazgo(ficha: Dictionary) -> void:
 	_a_todos(&"_hallazgo", [ficha])
 

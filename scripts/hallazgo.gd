@@ -81,12 +81,14 @@ func actualizar() -> void:
 	elif a and abierto:
 		_texto.text = a.nombre
 		_texto.add_theme_color_override("font_color", COLORES[a.rareza])
-	var brilla: bool = (abierto and a != null and a.rareza >= 2) or tipo == "crater" and contenido.get("c") == "arma"
+	if tipo == "mascota":
+		_texto.text = mundo.mascotas_datos[contenido.id].pista
+	var brilla: bool = tipo == "mascota" or (abierto and a != null and a.rareza >= 2) or tipo == "crater" and contenido.get("c") == "arma"
 	if brilla and _luz == null:
 		_luz = PointLight2D.new()
 		_luz.texture = preload("res://arte/luz.png")
 		_luz.texture_scale = 0.45
-		_luz.color = COLORES[a.rareza]
+		_luz.color = COLORES[a.rareza] if a else Color("ffd0e8")
 		_luz.energy = 0.6
 		add_child(_luz)
 	elif not brilla and _luz:
@@ -116,6 +118,11 @@ func _process(delta: float) -> void:
 			_texto.position.x = -85
 	if _premio.visible:
 		_premio.position = Vector2(0, -8 + roundf(sin(_t * 3.0) * 1.5))
+	if tipo == "mascota":
+		# La caja se sacude: hay alguien adentro.
+		var brinco := fmod(_t, 1.4)
+		_sprite.position = Vector2(sin(_t * 50.0) * 1.2, -absf(sin(_t * 22.0)) * 3.0) if brinco < 0.5 else Vector2.ZERO
+		_sprite.frame = 1 if brinco < 0.9 else 0
 	# Los escondites cerrados solo destellan de cerca: hay que buscarlos.
 	if d < 100.0 and not abierto and tipo != "carrito":
 		queue_redraw()

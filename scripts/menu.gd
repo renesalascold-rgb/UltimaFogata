@@ -3,6 +3,10 @@ extends Control
 
 var _t := 0.0
 var _eligiendo := false
+var _toques := 0
+
+## Truco para probar mascotas: tocar 7 veces la fogata. Quitarlo antes de publicar.
+const TRUCO := true
 
 
 func _ready() -> void:
@@ -58,6 +62,19 @@ func _elegir_dificultad() -> void:
 func _volver() -> void:
 	_eligiendo = false
 	_crear()
+
+
+func _input(event: InputEvent) -> void: # Los nodos Control se quedan con los toques antes de _unhandled_input
+	if not TRUCO or _eligiendo or not (event is InputEventScreenTouch) or not event.pressed:
+		return
+	var v := get_viewport_rect().size
+	if event.position.distance_to(Vector2(v.x * 0.3, v.y - 50)) > 34.0:
+		return
+	_toques += 1
+	Sonido.tocar("recolectar")
+	if _toques == 7:
+		Juego.regalo = true
+		Sonido.tocar("maullido")
 
 
 func _process(delta: float) -> void:

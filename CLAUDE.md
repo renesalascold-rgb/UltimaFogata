@@ -12,6 +12,8 @@ Para ahorrar: leer solo los archivos de la tarea, no todo el proyecto. No abrir 
 - `scripts/jugador.gd`, `zombie.gd`, `estructura.gd`, `punto_recurso.gd`, `ciclo.gd`.
 - `scripts/combate.gd`: puntería, daño y habilidades de las armas; `efecto_arma.gd` las dibuja.
 - `scripts/hallazgos.gd`: reparto diario de escondites, carritos de aguas y meteoritos; `hallazgo.gd` es cada uno.
+- `scripts/mascotas.gd`: cuándo salen y daño de sus poderes (anfitrión); `mascota.gd` la dibuja siguiendo al dueño,
+  `adios_mascota.gd` es la despedida.
 - `scripts/red.gd` (autoload): salas, conexión y búsqueda LAN. `scripts/canal.gd` (autoload): todos los RPC.
 - `scripts/juego.gd` (autoload): guardado, récords, ajustes, cambio de escena.
 - `datos/**/*.tres`: números del juego. `datos/mapa.txt`: mapa; lo lee `scripts/mapa.gd`
@@ -28,6 +30,9 @@ Para ahorrar: leer solo los archivos de la tarea, no todo el proyecto. No abrir 
 - La horda entra por `mapa.accesos`, elegidos al atardecer (`_elegir_accesos`). De día cada zona tiene zombies según su peligro.
 - Arma nueva: un `.tres` en `datos/armas/` con uno de los tipos que ya existen; no hace falta código.
 - Armas y aguas son de cada jugador (`Jugador.equipo()`); al cambiarlas, `avisar_equipo()`.
+- La mascota viaja dentro de `Jugador.equipo()`. Las trayectorias `static` de `mascotas.gd` las usan dibujo y daño: cambiarlas ahí.
+- Zombies: sin física de Godot; chocan con `Mundo.solidos` y se buscan con `cerca_de()`. Tope 140: si sube, revisar que
+  `_tomar_foto()` quepa en un paquete (menos de 1300 bytes) y que el índice quepa en un byte.
 - Nombres y diseños propios: nada que copie marcas, armas o perks de otros juegos.
 - Dificultad: `Mundo.dificultad` (`datos/dificultades/*.tres`), con multiplicadores; el balance base es Media. Cada una tiene su récord.
 - El almacén (`Mundo.inventario`) y las mejoras son de todo el grupo.
@@ -41,7 +46,7 @@ Todo debe terminar en `Fallos: 0`.
 
 ## Estado
 Etapa 1 completa, más LAN cooperativo (2 a 4) mapa grande por zonas, 13 armas que se rompen,
-escondites, meteoritos y aguas frescas (perks). cuatro dificultades. Noches que aguanta
-`pruebas/bot.tscn` (4 partidas, tope 15): Fácil 15+, Media 8 a 15, Difícil 6 a 8, Apocalipsis 1 a 5.
+escondites, meteoritos y aguas frescas (perks), cuatro dificultades, siete mascotas y hordas de hasta 140. Noches que aguanta
+`pruebas/bot.tscn` (4 partidas, tope 15): Fácil 13 a 15+, Media 7 a 15, Difícil 4 a 8, Apocalipsis 1 a 4.
 Sigue la etapa 2: Gordo, cofre, muro metálico, arte y
 música definitivos. Pendiente de decidir: nombre (provisional "Última Fogata"), anuncios y compra para quitarlos.

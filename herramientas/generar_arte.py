@@ -476,6 +476,71 @@ def carrito(v):
     return f
 par('escondite_carrito.png',24,24,carrito(0),carrito(1))
 
+# ---------- mascotas: 4 cuadros de 16x16 (caminar A, caminar B, poder, despedida), miran a la derecha
+P.update(gat1='#e88a3a',gat2='#c4682a',gat3='#f8e6cc',per1='#9a6a44',per2='#6e482e',per3='#e6c8a0',gal1='#f4f0e6',gal2='#cfc8b8',pico='#f2a030',ajo1='#f6a6c0',ajo2='#e07aa0',ajo3='#c83a78',
+ bur1='#8d8a92',bur2='#6a6772',bur3='#d8d2cc',pal1='#9aa2b0',pal2='#6c7484',pal3='#4a9a7a',tor1='#5a9a4a',tor2='#3f7436',tor3='#b8d07a',tor4='#8ab868')
+def mascota(n,f):
+    H=lienzo(64,16)
+    for k in range(4): i=lienzo(16,16); f(i,k); contorno(i); H.paste(i,(16*k,0))
+    guardar(H,'mascota_'+n+'.png')
+def patas(i,k,y,xs,col,h=3):
+    for q,x in enumerate(xs): rect(i,x+((1 if q%2 else -1) if k==1 else 0),y,2,h,col)
+def gato(i,k):
+    patas(i,k,11,(3,6,9),'gat2'); rect(i,2,7,9,5,'gat1'); rect(i,4,7,1,3,'gat2'); rect(i,7,7,1,3,'gat2'); rect(i,1,3 if k!=1 else 4,1,5,'gat1'); px(i,'gat3',(1,3 if k!=1 else 4))
+    rect(i,8,4,7,6,'gat1'); px(i,'gat1',(8,3),(9,3),(13,3),(14,3),(8,2),(14,2)); rect(i,10,8,4,2,'gat3'); px(i,'ajo2',(12,8)); px(i,'gat2',(11,4),(11,5))
+    e='sangre' if k==2 else 'tor3'
+    if k==3: rect(i,9,6,2,1,'negro'); rect(i,13,6,2,1,'negro'); px(i,'sangre',(9,8),(14,8))
+    else: px(i,e,(10,6),(13,6)); px(i,'blanco' if k==2 else 'negro',(10,7) if k!=2 else (10,5),(13,7) if k!=2 else (13,5))
+mascota('gato',gato)
+def perro(i,k):
+    patas(i,k,11,(3,5,9),'per2'); rect(i,2,7,10,5,'per1'); rect(i,1,4 if k!=1 else 5,1,4,'per1'); px(i,'per1',(0,3 if k!=1 else 4)); rect(i,5,9,4,3,'per3')
+    rect(i,8,3,6,6,'per1'); rect(i,12,6,4,3,'per3'); px(i,'negro',(15,6),(12,5)); rect(i,8,3,2,5,'per2')
+    if k==2: rect(i,12,8,4,2,'sangre'); rect(i,12,10,3,1,'per3')
+    else: px(i,'sangre',(13,9),(13,10))
+mascota('perro',perro)
+def gallina(i,k):
+    b=1 if k==2 else 0
+    rect(i,6,13,1,2,'pico'); rect(i,9,13,1,2,'pico'); px(i,'pico',(7 if k==1 else 5,15),(10 if k!=1 else 8,15))
+    rect(i,3,7+b,9,6-b,'gal1'); rect(i,2,5+b,3,5,'gal1'); px(i,'gal2',(2,5+b),(3,11),(5,12)); rect(i,9,3+b,5,6,'gal1'); rect(i,10,1+b,3,2,'sangre'); px(i,'pico',(14,5+b),(15,5+b),(14,6+b)); px(i,'sangre',(13,7+b),(13,8+b)); px(i,'negro',(12,4+b))
+    if k==3: rect(i,0,6,5,2,'gal1'); rect(i,5,4,3,3,'gal1'); px(i,'negro',(11,4))
+    else: rect(i,5,8+b,4,3,'gal2')
+mascota('gallina',gallina)
+def ajolote(i,k):
+    rect(i,1,10,9,3,'ajo1'); rect(i,0,9 if k!=1 else 11,2,2,'ajo2'); rect(i,7,6,8,7,'ajo1'); patas(i,k,13,(4,8),'ajo2',2)
+    for x,y in((6,4),(5,6),(5,8)): rect(i,x,y,2,1,'ajo3'); px(i,'ajo2',(x-1,y-1))
+    px(i,'ajo3',(9,4),(12,4),(10,5),(13,5)); px(i,'negro',(9,8),(13,8)); rect(i,10,10,3,1,'negro'); px(i,'ajo2',(8,10),(14,10))
+    if k==2: px(i,'agua3',(14,2),(12,1),(3,5)); rect(i,10,10,3,2,'negro')
+    if k==3: rect(i,8,8,2,1,'negro'); rect(i,13,8,2,1,'negro')
+mascota('ajolote',ajolote)
+def burro(i,k):
+    patas(i,k,11,(3,5,10),'bur2',4); rect(i,2,7,10,5,'bur1'); rect(i,1,7,1,5,'bur2'); rect(i,9,3,5,6,'bur1'); rect(i,12,6,4,3,'bur3'); px(i,'negro',(15,7)); rect(i,9,0,2,4,'bur1'); rect(i,12,0,2,4,'bur1'); px(i,'ajo1',(10,1),(13,1)); rect(i,8,3,1,5,'negro'); rect(i,4,10,5,2,'bur3')
+    if k==3: rect(i,11,4,5,2,'negro'); px(i,'hie2',(12,4),(14,4))
+    else: px(i,'negro',(12,5))
+    if k==2: rect(i,0,12,4,2,'bur2'); rect(i,12,8,3,1,'sangre')
+mascota('burro',burro)
+def paloma(i,k):
+    rect(i,7,13,1,2,'ajo2'); rect(i,9,13,1,2,'ajo2'); rect(i,3,8,9,5,'pal1'); rect(i,1,10,3,2,'pal2'); rect(i,9,4,4,5,'pal1'); rect(i,9,7,4,2,'pal3'); px(i,'ajo3',(10,8),(12,8)); px(i,'pico',(13,5),(14,6)); px(i,'sangre',(11,5))
+    if k>=2: rect(i,3,3 if k==2 else 11,5,5 if k==2 else 4,'pal2'); rect(i,4,4 if k==2 else 11,3,3,'pal1')
+    else: rect(i,4,9,5,2,'pal2')
+mascota('paloma',paloma)
+def tortuga(i,k):
+    patas(i,k,12,(3,8),'tor4',2); rect(i,3,6,8,6,'tor1'); rect(i,2,8,10,4,'tor1'); rect(i,4,5,6,1,'tor1'); rect(i,2,11,10,1,'tor3'); px(i,'tor2',(4,7),(7,7),(5,8),(8,8),(4,9),(9,9),(6,10),(6,6)); rect(i,11,7,4,4,'tor4'); px(i,'tor4',(1,11))
+    if k==3: rect(i,11,5,5,3,'sangre'); rect(i,12,8,4,1,'hie2'); px(i,'blanco',(12,5))
+    elif k==2: rect(i,12,8,2,1,'negro'); px(i,'blanco',(13,3),(15,2))
+    else: px(i,'negro',(13,8))
+mascota('tortuga',tortuga)
+def cajam(v):
+    def f(i):
+        rect(i,1,5,14,10,'mad3'); rect(i,1,5,14,2,'mad2'); rect(i,6,3,4,2,'mad1'); rect(i,1,14,14,1,'mad2')
+        for x in (3,7,11): rect(i,x,9,2,2,'negro')
+        if v: px(i,'fue1',(4,9),(8,9))
+    return f
+par('escondite_mascota.png',16,16,cajam(0),cajam(1))
+i=lienzo(8,8); rect(i,2,1,4,6,'gal1'); rect(i,1,3,6,3,'gal1'); px(i,'blanco',(3,2)); guardar(contorno(i),'huevo.png')
+i=lienzo(32,16); d=ImageDraw.Draw(i); d.ellipse((1,6,30,14),fill=c('metal1')); d.ellipse((9,0,22,11),fill=c('cia2')); d.ellipse((11,1,17,6),fill=c('cia1')); rect(i,1,9,30,2,'metal2'); [px(i,'fue1',(x,12),(x+1,12)) for x in (6,12,18,24)]; guardar(contorno(i),'ovni.png')
+i=lienzo(10,10); d=ImageDraw.Draw(i); d.ellipse((1,2,6,8),fill=c('tor3')); d.ellipse((3,1,8,6),fill=c('limon' if 'limon' in P else 'tor3')); d.ellipse((4,4,9,9),fill=c('tor4')); px(i,'blanco',(4,3)); guardar(i,'nube_pedo.png')
+i=lienzo(10,8); rect(i,3,2,4,5,'blanco'); rect(i,1,4,8,2,'blanco'); px(i,'blanco',(0,2),(9,1),(2,7),(8,7)); px(i,'tor4',(4,4),(5,4)); guardar(i,'plasta.png')
+
 # ---------- vasos de agua fresca 12x12
 for n,(a,b) in dict(jamaica=('#b8203c','#e0506a'),horchata=('#e8dcc0','#fff6e0'),tamarindo=('#8a5228','#b87840'),limon=('#8fc850','#c6ec90'),tepache=('#e0962c','#f6c25a'),cafe=('#4a2c1c','#7a4c30')).items():
     P.update(ag1=a,ag2=b); i=lienzo(12,12)

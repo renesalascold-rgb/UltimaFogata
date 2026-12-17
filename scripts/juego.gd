@@ -9,6 +9,8 @@ const VERSION_PARTIDA := 3
 var records := {} ## Más noches sobrevividas, por dificultad ("media") y en grupo ("lan_media")
 var dificultades := {} ## id → DatosDificultad
 var dificultad := "media" ## La de la partida abierta, o la última elegida
+var sin_mascota := 0 ## Zombies eliminados desde la última mascota; sigue de una partida a otra
+var regalo := false ## Truco de pruebas: la siguiente partida empieza con una mascota
 var nombre := "Jugador"
 var sonido_activo := true
 var cargar_partida := false ## El menú lo activa al tocar "Continuar"
@@ -24,6 +26,7 @@ func _ready() -> void:
 			records = { "media": cfg.get_value("juego", "record", 0), "lan_media": cfg.get_value("juego", "record_lan", 0) }
 		elegir_dificultad(cfg.get_value("juego", "dificultad", "media"))
 		nombre = limpiar_nombre(cfg.get_value("juego", "nombre", nombre))
+		sin_mascota = cfg.get_value("juego", "sin_mascota", 0)
 		sonido_activo = cfg.get_value("juego", "sonido", true)
 
 
@@ -31,6 +34,7 @@ func guardar_ajustes() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("juego", "records", records)
 	cfg.set_value("juego", "dificultad", dificultad)
+	cfg.set_value("juego", "sin_mascota", sin_mascota)
 	cfg.set_value("juego", "nombre", nombre)
 	cfg.set_value("juego", "sonido", sonido_activo)
 	cfg.save(RUTA_AJUSTES)

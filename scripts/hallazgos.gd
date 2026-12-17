@@ -48,7 +48,7 @@ func precio(j: Jugador) -> Dictionary:
 func amanecer(dia: int) -> void:
 	for h: Hallazgo in lista.values():
 		var vacio := h.abierto and h.arma() == null
-		if h.tipo == "carrito" or vacio or dia - h.dia >= (3 if h.tipo == "crater" else 2):
+		if h.tipo == "carrito" or vacio or dia - h.dia >= { "crater": 3, "mascota": 4 }.get(h.tipo, 2):
 			quitar(h)
 	if dia == 1:
 		# El primero, cerca del inicio, para que se conozca el sistema.
@@ -213,6 +213,12 @@ func usar(j: Jugador, h: Hallazgo) -> void:
 	if h.tipo == "carrito":
 		_comprar(j, h)
 		return
+	if h.tipo == "mascota":
+		if j.mascota.is_empty():
+			j.adoptar(h.contenido.id)
+			Canal.efecto(mundo.mascotas_datos[h.contenido.id].sonido, j.position)
+			quitar(h)
+		return
 	if h.abierto:
 		_tomar(j, h)
 		return
@@ -314,6 +320,8 @@ func restaurar(todas: Array) -> void:
 	for id in lista.keys():
 		borrar(id)
 	for f in todas:
+		if f.contenido.get("c") == "mascota" and not mundo.mascotas_datos.has(f.contenido.id):
+			continue
 		if f.contenido.get("c") == "arma" and not mundo.armas.has(f.contenido.id):
 			continue
 		imponer(f)
