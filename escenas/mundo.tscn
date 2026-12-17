@@ -17,6 +17,10 @@ script = ExtResource("2")
 [node name="Suelo" type="TileMapLayer" parent="."]
 tile_set = ExtResource("6")
 
+[node name="Detalles" type="TileMapLayer" parent="."]
+tile_set = ExtResource("6")
+collision_enabled = false
+
 [node name="ARas" type="Node2D" parent="."]
 
 [node name="Cuadricula" type="Node2D" parent="."]
@@ -25,6 +29,8 @@ script = ExtResource("4")
 
 [node name="Entidades" type="Node2D" parent="."]
 y_sort_enabled = true
+
+[node name="Techos" type="Node2D" parent="."]
 
 [node name="Efectos" type="Node2D" parent="."]
 

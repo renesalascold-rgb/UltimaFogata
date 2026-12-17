@@ -17,13 +17,19 @@ Supervivencia zombie en pixel art para Android. Prototipo, etapa 1. Hecho en God
 | Piezas y sus costos | `datos/piezas/*.tres` |
 | Cuánto da cada árbol, auto, etc. | `datos/recursos/*.tres` |
 | Mejoras del banco | `datos/recetas/*.tres` |
-| El mapa | `datos/mapa.txt` (arriba el suelo, abajo los objetos) |
+| El mapa | `datos/mapa.txt` |
+| Farolas, bancas y demás | `datos/adornos/*.tres` |
 | Los dibujos | `arte/*.png`, con el mismo tamaño y acomodo |
 
-Letras del mapa. Suelo: `.` pasto, `:` tierra, `a - |` calle, `v` banqueta, `_` piso, `#` pared.
-Objetos: `T` árbol, `M` mueble, `C` cerca, `A` auto (ocupa 2), `B` bote, `E` estante, `F` arbusto, `D` despensa, `·` nada.
+### El mapa
+`datos/mapa.txt` tiene seis partes: `[suelo]` y `[objetos]` (96×72 letras), `[zonas]` (nombre, casillas, peligro de
+0 a 4), `[edificios]` (casillas, pared, techo, letrero), `[accesos]` de la horda e `[inicio]`.
+Suelo: `.` pasto, `,` bosque, `:` tierra, `a - |` calle, `z` cruce, `v` banqueta, `q` adoquín, `_` madera, `k` azulejo,
+`c` cemento, `=` cultivo, `H` puente, `~` agua, `#` pared, `W` ventana.
+Objetos: la letra viene en cada archivo de `datos/recursos/` y `datos/adornos/`. `·` es nada.
 
-No corras `herramientas/generar_arte.py` si ya cambiaste dibujos o el mapa: los sobrescribe.
+Para rehacerlo con código: `herramientas/generar_mapa.py`, que además revisa que todo se pueda alcanzar.
+`generar_arte.py` y `generar_mapa.py` sobrescriben: no los corras si ya cambiaste dibujos o mapa a mano.
 
 ## Jugar en grupo (LAN)
 De 2 a 4 personas en el mismo Wi-Fi, o conectadas a la zona Wi-Fi de uno de los celulares. No usa internet.

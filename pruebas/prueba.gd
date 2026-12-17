@@ -85,10 +85,10 @@ func _ready() -> void:
 	print("Mapa")
 	var a: AStarGrid2D = m.rutas["caminante"]
 	var malas := 0
-	for o in m._orillas:
-		if a.get_id_path(o, base).is_empty():
+	for o in m.mapa.accesos:
+		if a.get_id_path(o.celda, base).is_empty():
 			malas += 1
-	ok(malas == 0, "desde toda orilla se llega a la base (%d sin camino)" % malas)
+	ok(malas == 0, "desde todo acceso se llega a la base (%d sin camino)" % malas)
 	var sin_acceso := 0
 	for c: Vector2i in m.recursos:
 		var accesible := false
@@ -205,7 +205,7 @@ func _ready() -> void:
 	print("Recolectar y hambre")
 	var arbol: PuntoRecurso
 	for r: PuntoRecurso in m.recursos.values():
-		if r.datos.id == "arbol": arbol = r; break
+		if r.datos.id == "arbol" and _solo(r): arbol = r; break
 	m.jugador.position = arbol.position + Vector2(0, 14)
 	for i in 8:
 		m.interactuar()
@@ -293,3 +293,13 @@ func _ready() -> void:
 	Juego.guardar_ajustes()
 	print("\nFallos: %d" % fallos)
 	get_tree().quit(fallos)
+
+
+## Un árbol sin otros recursos pegados, para que la mano no elija otra cosa.
+func _solo(r: PuntoRecurso) -> bool:
+	for y in range(-1, 4):
+		for x in range(-2, 3):
+			var c := r.celda + Vector2i(x, y)
+			if c != r.celda and (m.recursos.has(c) or m._es_pared(c)):
+				return false
+	return true

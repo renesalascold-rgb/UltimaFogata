@@ -203,7 +203,7 @@ func anfitrion() -> void:
 	ok(m.estructuras.size() == antes and m.jugadores[ana].position.is_finite(), "mensajes inválidos se ignoran")
 	var arbol: PuntoRecurso
 	for r: PuntoRecurso in m.recursos.values():
-		if r.datos.id == "arbol": arbol = r; break
+		if r.datos.id == "arbol" and _solo(r): arbol = r; break
 	await pedir(beto, "mover", [arbol.position + Vector2(0, 14)])
 	await esperar(0.3)
 	for i in 3: await pedir(beto, "interactuar")
@@ -254,13 +254,14 @@ func anfitrion() -> void:
 	await comparar([ana, beto, cris], "Con cuatro")
 
 	print("Horda de 50 con cuatro jugadores")
+	for j: Jugador in m.jugadores.values(): j.vida = 5000.0 # Que aguanten: aquí se mide la red
 	for y in range(-3, 4):
 		for x in range(-3, 4):
 			if maxi(absi(x), absi(y)) == 3: m.poner_estructura(m.piezas["muro"], base + Vector2i(x, y))
 	await pedir(beto, "mover", [Mundo.centro(base + Vector2i(1, -1))])
 	await pedir(cris, "mover", [Mundo.centro(base + Vector2i(0, 1))])
 	for i in 50:
-		m.soltar_zombie(m.tipos_zombie["corredor" if i % 3 == 0 else "caminante"], Mundo.centro(m._orillas.pick_random()), true)
+		m.soltar_zombie(m.tipos_zombie["corredor" if i % 3 == 0 else "caminante"], m._punto_de_salida(), true)
 	await esperar(4.0)
 	var peso := m._tomar_foto().size()
 	print("         un paquete con 50 zombies pesa %d bytes; %.1f KB/s por jugador" % [peso, peso * Mundo.FOTOS_POR_SEGUNDO / 1024.0])
@@ -273,7 +274,7 @@ func anfitrion() -> void:
 
 	print("Amanecer")
 	for j: Jugador in m.jugadores.values():
-		if j.muerto: j.levantar(100.0)
+		j.levantar(100.0)
 	m.jugadores[cris].recibir_dano(500, Vector2.ZERO)
 	m.jugadores[cris].desangre = 0.1
 	await esperar(0.5)
@@ -293,6 +294,7 @@ func anfitrion() -> void:
 	await comparar([ana, beto, cris], "Día 2")
 
 	print("Derrota y otra partida")
+	ok(not m._terminada, "la partida seguía viva")
 	m.ciclo.set_process(false)
 	for j: Jugador in m.jugadores.values(): j.recibir_dano(500, Vector2.ZERO)
 	await esperar(2.3)
@@ -312,3 +314,13 @@ func anfitrion() -> void:
 	await comparar([ana, beto], "Sin Cris")
 	Juego.ir_al_menu()
 	await esperar(1.5)
+
+
+## Un árbol sin otros recursos pegados, para que la mano no elija otra cosa.
+func _solo(r: PuntoRecurso) -> bool:
+	for y in range(-1, 4):
+		for x in range(-2, 3):
+			var c := r.celda + Vector2i(x, y)
+			if c != r.celda and (m.recursos.has(c) or m._es_pared(c)):
+				return false
+	return true

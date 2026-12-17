@@ -21,6 +21,7 @@ var _atacar := BotonTactil.crear(Vector2(40, 40))
 var _interactuar := BotonTactil.crear(Vector2(32, 32))
 var _construir := BotonTactil.crear(Vector2(32, 32))
 var _pausa := BotonTactil.crear(Vector2(24, 24), false)
+var _mapa := BotonTactil.crear(Vector2(24, 24), false)
 var _comer := BotonTactil.crear(Vector2(28, 30), false)
 var _barra := Control.new()
 var _barras := Control.new()
@@ -29,6 +30,9 @@ var _companeros := Control.new() ## Nombres, vida y flechas hacia los demás
 var _estado := Interfaz.etiqueta("", 8, Interfaz.AMARILLO) ## Caído, esperando, etc.
 var _es_recuento := false
 var _aviso: Label
+var _aviso_detalle: Label
+var _aviso_tween: Tween
+var _textura_mapa: ImageTexture
 var _pista: Label
 var _ventana: Control
 
@@ -87,9 +91,11 @@ func _crear() -> void:
 	_construir.pulsado.connect(alternar_construccion)
 	_pausa.icono = Interfaz.icono("pausa")
 	_pausa.pulsado.connect(abrir_pausa)
+	_mapa.icono = Interfaz.icono("mapa")
+	_mapa.pulsado.connect(abrir_mapa)
 	_comer.icono = Interfaz.icono("comida")
 	_comer.pulsado.connect(func() -> void: mundo.jugador.comer())
-	for b in [_atacar, _interactuar, _construir, _pausa, _comer]:
+	for b in [_atacar, _interactuar, _construir, _pausa, _mapa, _comer]:
 		_raiz.add_child(b)
 
 	_raiz.add_child(_barra)
@@ -118,6 +124,7 @@ func _acomodar() -> void:
 	_barras.position = Vector2(_margen, 4)
 	_reloj.position = Vector2(floorf(v.x / 2.0) - 40, 3)
 	_pausa.position = Vector2(v.x - _margen - 24, 4)
+	_mapa.position = Vector2(v.x - _margen - 51, 4)
 	_atacar.position = Vector2(v.x - _margen - 44, v.y - 46)
 	_interactuar.position = Vector2(v.x - _margen - 82, v.y - 36)
 	_construir.position = Vector2(v.x - _margen - 38, v.y - 84)
@@ -332,7 +339,11 @@ func _dibujar_reloj() -> void:
 func _dibujar_companeros() -> void:
 	var f := _aviso.get_theme_font("font")
 	var v := get_viewport().get_visible_rect().size
-	var y := 36.0
+	var y := 38.0
+	# De dónde viene la horda.
+	if mundo.ciclo.fase in [Ciclo.Fase.ATARDECER, Ciclo.Fase.NOCHE] and not _ventana:
+		for i in mundo.accesos:
+			_en_la_orilla(Mundo.centro(mundo.mapa.accesos[i].celda), Interfaz.ROJO, _icono_fijo("calavera"))
 	for j: Jugador in mundo.jugadores.values():
 		if j.es_local:
 			continue
@@ -346,15 +357,23 @@ func _dibujar_companeros() -> void:
 		else:
 			_companeros.draw_rect(Rect2(x + 29, y + 3, ceilf(30.0 * j.vida / 100.0), 2), Color("b3202a"))
 		y += 17
-		var p := mundo.get_canvas_transform() * j.position
-		if not Rect2(Vector2.ZERO, v).has_point(p):
-			var d := v / 2.0 - Vector2(16, 16)
-			var dir := p - v / 2.0
-			var borde := v / 2.0 + dir * minf(d.x / maxf(absf(dir.x), 0.01), d.y / maxf(absf(dir.y), 0.01))
-			var a := dir.normalized()
-			var lado := a.orthogonal() * 4.0
-			var punta := PackedVector2Array([borde + a * 6.0, borde - a * 3.0 + lado, borde - a * 3.0 - lado])
-			_companeros.draw_colored_polygon(punta, Interfaz.ROJO if j.estado == Jugador.Estado.CAIDO else c)
+		_en_la_orilla(j.position, Interfaz.ROJO if j.estado == Jugador.Estado.CAIDO else c)
+
+
+## Flecha en la orilla de la pantalla hacia un punto que no se ve.
+func _en_la_orilla(punto: Vector2, color: Color, icono: Texture2D = null) -> void:
+	var v := get_viewport().get_visible_rect().size
+	var p := mundo.get_canvas_transform() * punto
+	if Rect2(Vector2.ZERO, v).has_point(p):
+		return
+	var d := v / 2.0 - Vector2(16, 16)
+	var dir := p - v / 2.0
+	var borde := v / 2.0 + dir * minf(d.x / maxf(absf(dir.x), 0.01), d.y / maxf(absf(dir.y), 0.01))
+	var a := dir.normalized()
+	var lado := a.orthogonal() * 4.0
+	_companeros.draw_colored_polygon(PackedVector2Array([borde + a * 10.0, borde + a * 2.0 + lado, borde + a * 2.0 - lado]), color)
+	if icono:
+		_companeros.draw_texture(icono, (borde - a * 7.0 - Vector2(6, 6)).floor())
 
 
 func _actualizar_estado() -> void:
@@ -379,12 +398,26 @@ func _actualizar_estado() -> void:
 		_estado.text = texto
 
 
-func aviso(texto: String) -> void:
+func mostrar_zona(zona: Dictionary) -> void:
+	var peligro: String = ["Tranquilo", "Pocos zombies", "Zombies", "Peligroso", "Muy peligroso"][clampi(zona.peligro, 0, 4)]
+	aviso(zona.nombre, peligro)
+
+
+func aviso(texto: String, detalle := "") -> void:
+	if _aviso_detalle == null:
+		_aviso_detalle = Interfaz.etiqueta("", 8)
+		_aviso_detalle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_aviso.add_child(_aviso_detalle)
+	_aviso_detalle.text = detalle
+	_aviso_detalle.position = Vector2(0, 20)
+	_aviso_detalle.size = Vector2(_aviso.size.x, 10)
+	if _aviso_tween:
+		_aviso_tween.kill()
 	_aviso.text = texto
 	_aviso.modulate.a = 1.0
-	var t := create_tween()
-	t.tween_interval(2.0)
-	t.tween_property(_aviso, "modulate:a", 0.0, 0.6)
+	_aviso_tween = create_tween()
+	_aviso_tween.tween_interval(3.5 if detalle.begins_with("Vienen") else 2.0)
+	_aviso_tween.tween_property(_aviso, "modulate:a", 0.0, 0.6)
 
 
 ## Pistas del primer día: cada una se quita al cumplirla.
@@ -416,7 +449,7 @@ func _revisar_pista() -> void:
 func _abrir(titulo: String, lineas: Array, botones: Array, color := Interfaz.CLARO) -> void:
 	cerrar_ventana()
 	_joystick.soltar()
-	for b in [_atacar, _interactuar, _construir, _pausa, _comer]:
+	for b in [_atacar, _interactuar, _construir, _pausa, _mapa, _comer]:
 		b.soltar()
 	mundo.jugador.quiere_atacar = false
 	mundo.jugador.quiere_interactuar = false
@@ -469,6 +502,64 @@ func cerrar_ventana() -> void:
 	_es_recuento = false
 	_raiz.process_mode = Node.PROCESS_MODE_INHERIT
 	get_tree().paused = false
+
+
+## El pueblo completo. Las zonas muestran su nombre cuando alguien del grupo ya fue.
+func abrir_mapa() -> void:
+	if _ventana:
+		return
+	Sonido.tocar("boton")
+	_abrir("", [], [["Cerrar", cerrar_ventana]])
+	for n in _ventana.get_children():
+		n.queue_free()
+	if _textura_mapa == null:
+		_textura_mapa = mundo.mapa.imagen()
+	var hoja := Control.new()
+	hoja.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hoja.draw.connect(_dibujar_mapa.bind(hoja))
+	_ventana.add_child(hoja)
+	var reloj := Timer.new()
+	reloj.wait_time = 0.25
+	reloj.autostart = true
+	reloj.timeout.connect(hoja.queue_redraw)
+	_ventana.add_child(reloj)
+	# Tocar en cualquier parte lo cierra.
+	var todo := BotonTactil.crear(get_viewport().get_visible_rect().size)
+	todo.modulate.a = 0.0
+	todo.soltado.connect(cerrar_ventana)
+	_ventana.add_child(todo)
+
+
+func _dibujar_mapa(hoja: Control) -> void:
+	var v := get_viewport().get_visible_rect().size
+	var tam := Vector2(mundo.tamano) * 2.0
+	var o := ((v - tam) / 2.0).floor()
+	var f := _aviso.get_theme_font("font")
+	hoja.draw_rect(Rect2(Vector2.ZERO, v), Color(0.05, 0.04, 0.08, 0.8))
+	hoja.draw_rect(Rect2(o - Vector2(3, 3), tam + Vector2(6, 6)), Color("6f7482"))
+	hoja.draw_rect(Rect2(o - Vector2(2, 2), tam + Vector2(4, 4)), Interfaz.OSCURO)
+	hoja.draw_texture_rect(_textura_mapa, Rect2(o, tam), false)
+	for c: Vector2i in mundo.estructuras:
+		hoja.draw_rect(Rect2(o + Vector2(c) * 2.0, Vector2(2, 2)), Color("e0b070"))
+	for e: Estructura in mundo.estructuras.values():
+		if e.datos.luz > 0.0:
+			hoja.draw_texture(_icono_fijo("fogata"), (o + e.position / 8.0 - Vector2(6, 8)).floor())
+	for i in mundo.mapa.zonas.size():
+		var z: Dictionary = mundo.mapa.zonas[i]
+		if z.rect.size.x >= mundo.tamano.x: # La carretera cruza todo: sin nombre
+			continue
+		var visto := mundo.zonas_vistas.has(i)
+		var p := o + Vector2(z.rect.get_center()) * 2.0 + Vector2(-50, 3)
+		p.x = clampf(p.x, o.x - 30.0, o.x + tam.x - 72.0)
+		var nombre: String = z.nombre if visto else "?"
+		hoja.draw_string_outline(f, p.floor(), nombre, HORIZONTAL_ALIGNMENT_CENTER, 100, 8, 2, Interfaz.OSCURO)
+		hoja.draw_string(f, p.floor(), nombre, HORIZONTAL_ALIGNMENT_CENTER, 100, 8, (Interfaz.CLARO if z.peligro < 3 else Interfaz.NARANJA) if visto else Color("9aa0a8"))
+	for i in mundo.accesos:
+		hoja.draw_texture(_icono_fijo("calavera"), (o + Vector2(mundo.mapa.accesos[i].celda) * 2.0 - Vector2(6, 6)).floor())
+	for j: Jugador in mundo.jugadores.values():
+		var p := (o + j.position / 8.0).floor()
+		hoja.draw_rect(Rect2(p - Vector2(2, 2), Vector2(5, 5)), Interfaz.OSCURO)
+		hoja.draw_rect(Rect2(p - Vector2(1, 1), Vector2(3, 3)), Color.WHITE if j.es_local else Red.COLORES[j.color])
 
 
 func abrir_pausa() -> void:

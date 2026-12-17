@@ -1,0 +1,15 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/datos/datos_recurso.gd" id="1"]
+[ext_resource type="Texture2D" path="res://arte/pino.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+textura = ExtResource("2")
+id = "pino"
+letra = "P"
+nombre = "Pino"
+recurso = "madera"
+cantidad = 5
+ancho = 1
+solido = true
