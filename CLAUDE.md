@@ -47,6 +47,6 @@ Todo debe terminar en `Fallos: 0`.
 ## Estado
 Etapa 1 completa, más LAN cooperativo (2 a 4) mapa grande por zonas, 13 armas que se rompen,
 escondites, meteoritos y aguas frescas (perks), cuatro dificultades, siete mascotas y hordas de hasta 140. Noches que aguanta
-`pruebas/bot.tscn` (4 partidas, tope 15): Fácil 13 a 15+, Media 7 a 15, Difícil 4 a 8, Apocalipsis 1 a 4.
+`pruebas/bot.tscn` (4 partidas, tope 15): Fácil 13 a 15+, Media 7 a 15, Difícil 4 a 9, Apocalipsis 1 a 4.
 Sigue la etapa 2: Gordo, cofre, muro metálico, arte y
 música definitivos. Pendiente de decidir: nombre (provisional "Última Fogata"), anuncios y compra para quitarlos.

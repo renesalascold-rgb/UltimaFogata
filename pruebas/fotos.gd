@@ -109,10 +109,13 @@ func _mascotas(m: Mundo) -> void:
 		for k in 3:
 			await get_tree().create_timer(x[1][k] - t).timeout
 			t = x[1][k]
+			j.vida = 100.0
+			await get_tree().process_frame
 			await _toma("m_%s_%d" % [x[0], k])
+			j.vida = 5000.0
 		await get_tree().create_timer(m.mascotas_datos[x[0]].dura - t + 0.3).timeout
 		for z in m.zombies: z.apagar()
-		j.vida = 5000.0
+		j.vida = 100.0
 		j.mascota = {}
 		j.avisar_equipo()
 		m.ciclo.fase = Ciclo.Fase.DIA
