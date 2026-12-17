@@ -23,7 +23,7 @@ func _ready() -> void:
 		m.process_mode = Node.PROCESS_MODE_PAUSABLE
 		add_child(m)
 		m.hud.set_process(false)
-		base = Vector2i(25, 31)
+		base = m.mapa.inicio
 		print("Partida %d" % (i + 1))
 		await jugar()
 		get_tree().paused = false
@@ -99,11 +99,7 @@ func pensar(j: Jugador) -> void:
 	if m.inventario.comida < 4: rec = "comida"
 	elif m.inventario.madera >= 20 or (m.estructuras.size() > 12 and m.inventario.chatarra < 8 and m.inventario.madera > 6): rec = "chatarra"
 	if m.inventario[rec] >= m.capacidad(): rec = "madera" if m.inventario.madera < m.capacidad() else "comida"
-	var mejor: PuntoRecurso = null
-	var d := 1e9
-	for r: PuntoRecurso in m.recursos.values():
-		if r.datos.recurso == rec and r.queda > 0 and r.position.distance_to(j.position) < d:
-			d = r.position.distance_to(j.position); mejor = r
+	var mejor := _mas_cercano(j, rec)
 	if mejor == null:
 		ir(j, base); return
 	var o2 := m.objetivo()
@@ -163,3 +159,26 @@ func ir(j: Jugador, c: Vector2i) -> void:
 	var eje := Vector2(cam[1] - yo)
 	var fuera := alinear - alinear.project(eje)
 	j.mover = (paso + fuera * 0.3).normalized() if fuera.length() > 2.0 else paso
+
+
+var _meta_guardada: PuntoRecurso
+var _meta_hasta := 0.0
+## El más cercano caminando, no en línea recta: hay río y paredes.
+func _mas_cercano(j: Jugador, rec: String) -> PuntoRecurso:
+	_meta_hasta -= 1.0 / 60.0
+	if _meta_hasta > 0.0 and is_instance_valid(_meta_guardada) and _meta_guardada.queda > 0 and _meta_guardada.datos.recurso == rec:
+		return _meta_guardada
+	var lista := []
+	for r: PuntoRecurso in m.recursos.values():
+		if r.datos.recurso == rec and r.queda > 0: lista.append([r.position.distance_to(j.position), r])
+	lista.sort_custom(func(x: Array, y: Array) -> bool: return x[0] < y[0])
+	var mejor: PuntoRecurso = null
+	var largo := 9999
+	for p in lista.slice(0, 10):
+		var camino := a.get_id_path(m.a_celda(j.position), p[1].celda, true)
+		if camino.is_empty() or Vector2(camino[-1]).distance_to(Vector2(p[1].celda)) > 1.6: continue
+		if camino.size() < largo:
+			largo = camino.size(); mejor = p[1]
+	_meta_guardada = mejor
+	_meta_hasta = 3.0
+	return mejor

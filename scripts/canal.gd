@@ -131,6 +131,26 @@ func _vidas(lista: PackedInt32Array) -> void:
 			e.imponer_vida(lista[i + 2])
 
 
+func accesos(lista: Array[int]) -> void:
+	_a_todos(&"_accesos", [PackedInt32Array(lista)])
+
+
+@rpc("authority", "reliable")
+func _accesos(lista: PackedInt32Array) -> void:
+	if mundo:
+		mundo.accesos.assign(lista)
+
+
+func zona(i: int) -> void:
+	_a_todos(&"_zona", [i])
+
+
+@rpc("authority", "reliable")
+func _zona(i: int) -> void:
+	if mundo:
+		mundo.zonas_vistas[i] = true
+
+
 func recurso(c: Vector2i, queda: int) -> void:
 	_a_todos(&"_recurso", [c, queda])
 

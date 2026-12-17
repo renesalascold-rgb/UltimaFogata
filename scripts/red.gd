@@ -8,7 +8,7 @@ signal conectado ## Este jugador ya está dentro de la sala
 signal fallo(motivo: String) ## No se pudo entrar, o se cortó antes de empezar
 signal conexion_perdida ## El anfitrión se fue a media partida
 
-const VERSION := 1 ## Súbelo cuando cambie lo que se manda por la red
+const VERSION := 2 ## Súbelo cuando cambie lo que se manda por la red
 const JUEGO := "ultima-fogata"
 const PUERTO := 47800
 const PUERTO_BUSQUEDA := 47801

@@ -21,6 +21,14 @@ func _ready() -> void:
 	# La base del dibujo queda alineada con la base de la casilla.
 	sprite.offset.y = 8.0 - datos.textura.get_height() / 2.0
 	forma.disabled = not datos.solido
+	# Variedad a partir de la casilla: sale igual en todos los aparatos.
+	var azar := absi(hash(celda))
+	if datos.textura.get_height() >= 32:
+		sprite.position = Vector2(azar % 7 - 3, azar / 7 % 5 - 2)
+		sprite.flip_h = azar % 2 == 0
+	elif datos.id == "auto":
+		sprite.modulate = [Color.WHITE, Color(0.55, 0.95, 1.5), Color(0.85, 1.5, 1.3), Color(1.2, 2.0, 1.1), Color(0.7, 1.3, 0.9)][azar % 5]
+		sprite.flip_h = azar % 3 == 0
 	if datos.ancho > 1:
 		var r := RectangleShape2D.new()
 		r.size = Vector2(16 * datos.ancho - 2, 13)

@@ -10,6 +10,6 @@ id = "auto"
 letra = "A"
 nombre = "Auto"
 recurso = "chatarra"
-cantidad = 7
+cantidad = 5
 ancho = 2
 solido = true

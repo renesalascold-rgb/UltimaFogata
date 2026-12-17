@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Genera los sprites provisionales y el mapa. Uso: python3 herramientas/generar_arte.py
+"""Genera los sprites provisionales (el mapa sale de generar_mapa.py). Uso: python3 herramientas/generar_arte.py
 Al reemplazar un PNG por arte propio, conserva su tamaño y acomodo."""
 from PIL import Image, ImageDraw
 import random, os
@@ -112,30 +112,123 @@ hoja('corredor.png',dict(piel='c1',piel2='c2',pelo='mad1',ropa='cropa',ropa2='cr
 im=lienzo(16,5); rect(im,1,2,5,1,'mad1'); rect(im,6,1,8,3,'mad3'); rect(im,6,3,8,1,'mad2'); guardar(contorno(im),'bate.png')
 im=lienzo(16,5); rect(im,1,2,5,1,'mad1'); rect(im,6,1,8,3,'mad3'); rect(im,6,3,8,1,'mad2'); px(im,'metal2',(8,0),(11,0),(13,0),(9,4),(12,4),(14,2)); guardar(contorno(im),'bate_clavos.png')
 
-# ---------- suelo: 0-3 pasto, 4 tierra, 5 asfalto, 6 linea h, 7 linea v, 8 piso, 9 pared frente, 10 pared tope, 11 acera
-rnd=random.Random(7); S=lienzo(16*12,16)
-def ruido(x0,base,otros,n):
-    rect(S,x0,0,16,16,base)
-    for _ in range(n): px(S,rnd.choice(otros),(x0+rnd.randrange(16),rnd.randrange(16)))
+# ---------- suelo.png: 16 columnas x 4 filas. Las posiciones se usan en scripts/mapa.gd
+P.update(bos1='#3d5733',bos2='#34492d',bos3='#4a6639',agua1='#2f5568',agua2='#3a667a',agua3='#5c8c9a',orilla='#8a7a58',
+ adoq1='#7d7468',adoq2='#8f8577',adoq3='#665e54',azul1='#b4bab4',azul2='#a2a9a5',cem1='#6d6a66',cem2='#787570',ara1='#5d4632',ara2='#6e553c',trigo1='#c9a24a',trigo2='#a8812f',
+ lad1='#8f5040',lad2='#a56450',lad3='#673a30',bla1='#b9b4a4',bla2='#cbc7b8',bla3='#8a8678',ver1='#5f7a66',ver2='#6f8c75',ver3='#48604f',lam1='#6b7a86',lam2='#8593a0',lam3='#4f5b66',
+ gra1='#8a3f34',gra2='#9c4d3f',gra3='#652d27',pie1='#7f7c78',pie2='#94918c',pie3='#5b5956',vid1='#4d7488',vid2='#86acba',
+ tej1='#8a4a38',tej2='#a35c44',tej3='#6b372b',piz1='#4e5560',piz2='#5f6773',piz3='#3b4049',azt1='#3f5f7c',azt2='#517596',azt3='#304a62',lat1='#7a8288',lat2='#8f989e',lat3='#5d646a',blt1='#a8a89e',blt2='#bcbcb2',blt3='#85857c')
+rnd=random.Random(7); S=lienzo(16*16,16*4)
+def ruido(cx,cy,base,otros,n):
+    rect(S,16*cx,16*cy,16,16,base)
+    for _ in range(n): px(S,rnd.choice(otros),(16*cx+rnd.randrange(16),16*cy+rnd.randrange(16)))
+def mata(x,y,c1,c2): px(S,c1,(x,y),(x+1,y-1),(x+2,y)); px(S,c2,(x+1,y))
 for k in range(4):
-    ruido(16*k,'pasto1',['pasto2','pasto3'],10)
-    for _ in range([1,3,4,2][k]):
-        x,y=rnd.randrange(1,14),rnd.randrange(2,14); px(S,'pasto2',(16*k+x,y),(16*k+x+1,y-1)); px(S,'pasto3',(16*k+x+1,y))
-px(S,'linea',(32+4,5),(32+11,11)); px(S,'blanco',(48+7,4))
-ruido(64,'tierra1',['tierra2','tierra2','mad2'],22)
-for k in (5,6,7): ruido(16*k,'asf1',['asf2'],14)
+    ruido(k,0,'pasto1',['pasto2','pasto3'],12)
+    for _ in range([1,3,4,2][k]): mata(16*k+rnd.randrange(1,13),rnd.randrange(2,14),'pasto2','pasto3')
+ruido(4,0,'tierra1',['tierra2','tierra2','mad2'],22)
+for k in (5,6,7): ruido(k,0,'asf1',['asf2'],16)
 rect(S,96+3,7,10,2,'linea'); rect(S,112+7,3,2,10,'linea')
 rect(S,128,0,16,16,'piso1')
 for j in (3,7,11,15): rect(S,128,j,16,1,'piso2')
 px(S,'piso2',(133,0),(133,1),(133,2),(140,4),(140,5),(140,6),(131,8),(131,9),(131,10),(138,12),(138,13),(138,14))
-rect(S,144,0,16,16,'muro1'); rect(S,144,0,16,2,'muro3'); rect(S,144,14,16,2,'muro3')
-for j,o in((5,0),(9,4),(13,0)):
-    rect(S,144,j,16,1,'muro3')
-    for x in range(o+3,16,8): rect(S,144+x,j-3,1,3,'muro3')
-rect(S,146,3,2,1,'muro2'); rect(S,154,7,3,1,'muro2'); rect(S,149,11,3,1,'muro2')
-rect(S,160,0,16,16,'techo'); rect(S,160,0,16,1,'sombra'); rect(S,161,2,14,12,'sombra'); rect(S,162,3,12,10,'techo')
-ruido(176,'gris2',['gris3','gris1'],8); rect(S,176,15,16,1,'gris1'); rect(S,191,0,1,16,'gris1')
+ruido(9,0,'gris2',['gris3','gris1'],6); rect(S,144,15,16,1,'gris1'); rect(S,159,0,1,16,'gris1')
+rect(S,160,0,16,16,'adoq1')     # adoquin
+for j in range(4):
+    rect(S,160,j*4+3,16,1,'adoq3')
+    for i in range(3): rect(S,160+((i*6+j*3)%16),j*4,1,3,'adoq3'); px(S,'adoq2',(160+((i*6+j*3+2)%16),j*4))
+for j in range(2):              # azulejo
+    for i in range(2): rect(S,176+i*8,j*8,8,8,'azul1' if (i+j)%2 else 'azul2')
+rect(S,176,7,16,1,'gris3'); rect(S,183,0,1,16,'gris3')
+ruido(12,0,'cem1',['cem2'],14); px(S,'sombra',(196,9),(197,10),(198,10),(199,11))
+for k in (13,14):
+    ruido(k,0,'bos1',['bos2','bos3','mad1'],22); mata(16*k+3+k%3*3,9,'bos3','bos2'); mata(16*k+9,4,'bos3','bos2')
+ruido(15,0,'ara1',['ara2'],8)
+for j in (2,6,10,14): rect(S,240,j,16,1,'mad0'); rect(S,240,j+1,16,1,'ara2')
+# fila 1: frentes de pared (liso, ventana) por estilo, tope, puente, cruce, baranda
+ESTILOS=['ladrillo','blanco','verde','lamina','granero','piedra']
+TONOS=dict(ladrillo='lad',blanco='bla',verde='ver',lamina='lam',granero='gra',piedra='pie')
+for n,e in enumerate(ESTILOS):
+    t=TONOS[e]
+    for v in range(2):
+        x=32*n+16*v; rect(S,x,16,16,16,t+'1'); 
+        if e in('ladrillo','piedra'):
+            for j,o in((4,0),(8,4),(12,0)):
+                rect(S,x,16+j,16,1,t+'3')
+                for i in range(o+3,16,8): rect(S,x+i,16+j-3,1,3,t+'3')
+            rect(S,x+2,18,2,1,t+'2'); rect(S,x+9,22,3,1,t+'2')
+        elif e=='blanco': rect(S,x,17,16,4,t+'2'); rect(S,x,28,16,1,t+'3')
+        else:
+            for i in range(0,16,4): rect(S,x+i,16,1,16,t+'3'); rect(S,x+i+1,16,1,16,t+'2')
+        rect(S,x,16,16,1,'sombra'); rect(S,x,30,16,2,t+'3')
+        if v:
+            rect(S,x+3,19,10,8,'sombra'); rect(S,x+4,20,8,6,'vid1'); rect(S,x+7,20,1,6,'sombra'); px(S,'vid2',(x+4,20),(x+5,20),(x+4,21),(x+8,20),(x+9,20),(x+8,21)); rect(S,x+3,27,10,1,t+'2')
+            if e in('granero','verde'): rect(S,x+3,22,10,1,'mad2')
+x=192; rect(S,x,16,16,16,'techo'); rect(S,x,16,16,1,'sombra'); rect(S,x+1,18,14,12,'sombra'); rect(S,x+2,19,12,10,'techo')
+x=208; rect(S,x,16,16,16,'mad2')                                  # puente de madera
+for i in range(0,16,4): rect(S,x+i,16,1,16,'mad0'); rect(S,x+i+1,16,1,16,'mad3')
+px(S,'metal1',(x+2,18),(x+10,18),(x+2,29),(x+10,29))
+ruido(14,1,'asf1',['asf2'],10)                                    # cruce
+for i in range(1,16,5): rect(S,224,16+i,16,3,'gris3')
+ruido(15,1,'asf1',['asf2'],16); px(S,'sombra',(243,20),(244,21),(245,21),(246,22),(247,23),(247,24),(248,25),(250,25))
+# fila 2: agua animada (4 cuadros) y detalles planos: pasto alto, flores, grieta, mancha, nenufar, papeles
+for k in range(4):
+    x=16*k; rect(S,x,32,16,16,'agua1')
+    for (i,j,l) in ((2,3,5),(10,7,4),(5,12,5),(12,14,3)): rect(S,x+(i+k*2)%16,32+j,min(l,16-(i+k*2)%16),1,'agua2')
+    px(S,'agua3',(x+(4+k*2)%16,35),(x+(11+k*2)%16,39))
+def det(k): return 16*k,32
+x,y=det(4)
+for i,h in((3,5),(5,8),(7,6),(9,9),(11,5)): rect(S,x+i,y+14-h,1,h,'pasto2' if i%4==1 else 'hoja3')
+x,y=det(5)
+for i,j,cl in((3,5,'blanco'),(10,3,'linea'),(6,11,'rojo'),(12,10,'blanco')): px(S,cl,(x+i,y+j),(x+i+1,y+j)); px(S,'hoja2',(x+i,y+j+1))
+x,y=det(6); px(S,'sombra',(x+3,y+4),(x+4,y+5),(x+5,y+5),(x+6,y+6),(x+7,y+7),(x+7,y+8),(x+8,y+9),(x+10,y+9),(x+11,y+10),(x+6,y+9),(x+5,y+10))
+x,y=det(7); rect(S,x+5,y+6,6,4,'sangre2'); rect(S,x+4,y+7,8,2,'sangre2'); px(S,'sangre2',(x+2,y+5),(x+13,y+11),(x+12,y+4)); 
+x,y=det(8); rect(S,x+4,y+5,6,5,'hoja2'); rect(S,x+3,y+6,8,3,'hoja2'); px(S,'hoja3',(x+5,y+6),(x+6,y+6)); px(S,'agua1',(x+8,y+5),(x+8,y+6)); px(S,'blanco',(x+7,y+7))
 guardar(S,'suelo.png')
+
+# ---------- bordes.png: pasto que invade la casilla (fila 0) y orilla del río (fila 1). Columna = vecinos N1 E2 S4 O8
+B=lienzo(256,32); rb=random.Random(5)
+for m in range(16):
+    for f,(c1,c2) in enumerate((('pasto1','pasto3'),('orilla','tierra1'))):
+        for lado in range(4):
+            if not m>>lado&1: continue
+            for i in range(16):
+                h=rb.choice([1,2,2,3] if f==0 else [2,2,3])
+                for d in range(h):
+                    u,v=[(i,d),(15-d,i),(i,15-d),(d,i)][lado]
+                    px(B,c2 if d==h-1 else c1,(16*m+u,16*f+v))
+guardar(B,'bordes.png')
+
+# ---------- techos.png: por estilo, 3x3 piezas (orillas y centro)
+TECHOS=['teja','pizarra','azul','lamina','blanco']; TT=dict(teja='tej',pizarra='piz',azul='azt',lamina='lat',blanco='blt')
+Z=lienzo(48*len(TECHOS),48)
+for n,e in enumerate(TECHOS):
+    t=TT[e]; x=48*n; rect(Z,x,0,48,48,t+'1')
+    if e in('teja','azul','pizarra'):
+        for j in range(0,48,4):
+            rect(Z,x,j+3,48,1,t+'3')
+            for i in range(0,48,6): rect(Z,x+(i+(j//4%2)*3)%48,j,1,3,t+'3'); px(Z,t+'2',(x+(i+(j//4%2)*3+2)%48,j))
+    elif e=='lamina':
+        for i in range(0,48,4): rect(Z,x+i,0,1,48,t+'3'); rect(Z,x+i+1,0,1,48,t+'2')
+    else:
+        rect(Z,x,0,48,48,t+'1')
+        for j in range(0,48,16): rect(Z,x,j+15,48,1,t+'3'); rect(Z,x+j+15,0,1,48,t+'3')
+    rect(Z,x,0,48,2,t+'2'); rect(Z,x,0,1,48,'sombra'); rect(Z,x+47,0,1,48,'sombra'); rect(Z,x,0,48,1,'sombra'); rect(Z,x,45,48,2,t+'3'); rect(Z,x,47,48,1,'sombra'); rect(Z,x+1,1,1,46,t+'2')
+guardar(Z,'techos.png')
+
+# ---------- adornos con volumen
+def adorno(n,w,h,f): i=lienzo(w,h); f(i); contorno(i); guardar(i,'adorno_'+n+'.png')
+adorno('farola',16,32,lambda i:(rect(i,7,8,2,22,'gris1'),rect(i,5,29,6,2,'gris1'),rect(i,4,3,8,5,'gris2'),rect(i,5,5,6,3,'fuego1'),rect(i,6,2,4,1,'gris1')))
+adorno('banca',16,16,lambda i:(rect(i,1,5,14,3,'mad3'),rect(i,1,9,14,3,'mad2'),rect(i,2,12,2,3,'gris1'),rect(i,12,12,2,3,'gris1')))
+adorno('maceta',16,16,lambda i:(rect(i,4,10,8,5,'tej1'),rect(i,3,9,10,2,'tej2'),rect(i,4,3,8,6,'hoja2'),px(i,'sangre',(5,4),(9,5),(7,7)),px(i,'hoja3',(6,3),(10,4))))
+def fuente(i):
+    d=ImageDraw.Draw(i); d.ellipse((1,6,30,30),fill=c('pie1')); d.ellipse((3,8,28,27),fill=c('pie3')); d.ellipse((4,9,27,26),fill=c('agua1')); d.ellipse((11,11,20,19),fill=c('pie2')); rect(i,14,4,4,10,'pie1'); rect(i,12,3,8,2,'pie2'); px(i,'agua3',(7,15),(8,15),(22,20),(23,20),(10,22),(19,23))
+adorno('fuente',32,32,fuente)
+adorno('lapida',16,16,lambda i:(rect(i,4,4,8,10,'pie1'),rect(i,5,3,6,1,'pie1'),rect(i,5,4,1,9,'pie2'),rect(i,6,7,4,1,'pie3'),rect(i,6,9,4,1,'pie3'),rect(i,3,14,10,1,'tierra1')))
+adorno('cruz',16,16,lambda i:(rect(i,7,2,2,12,'pie1'),rect(i,4,5,8,2,'pie1'),rect(i,7,2,1,11,'pie2'),rect(i,4,14,8,1,'tierra1')))
+adorno('barril',16,16,lambda i:(rect(i,4,3,8,12,'rojo'),rect(i,5,3,1,12,'tej2'),rect(i,4,6,8,1,'lad3'),rect(i,4,11,8,1,'lad3'),rect(i,4,2,8,2,'gris1')))
+adorno('paca',16,16,lambda i:(rect(i,1,4,14,10,'trigo1'),rect(i,1,11,14,3,'trigo2'),rect(i,4,4,1,10,'mad1'),rect(i,11,4,1,10,'mad1'),px(i,'trigo2',(7,6),(8,8),(6,9),(13,7))))
+adorno('roca',16,16,lambda i:(rect(i,3,7,10,7,'pie1'),rect(i,5,5,6,3,'pie1'),rect(i,5,6,4,2,'pie2'),rect(i,4,12,9,2,'pie3')))
 
 # ---------- puntos de recurso: cada hoja tiene 2 cuadros (lleno, agotado)
 def par(nombre,w,h,lleno,vacio):
@@ -198,6 +291,59 @@ def cerca(l):
     return f
 par('cerca.png',16,16,cerca(1),cerca(0))
 
+def pino(i):
+    rect(i,11,26,3,5,'mad1')
+    for y0,w in((4,4),(9,7),(14,9),(19,11)):
+        for d in range(7): l=max(1,w*(d+2)//8); rect(i,12-l,y0+d,l*2,1,'hoja1' if d>4 else 'hoja2'); px(i,'hoja3',(12-l,y0+d))
+def tocon2(i): rect(i,10,26,5,5,'mad1'); rect(i,10,25,5,2,'mad3')
+par('pino.png',24,32,pino,tocon2)
+def seco(i):
+    rect(i,10,12,4,19,'mad1'); rect(i,11,12,1,18,'mad2')
+    for p in ((9,13),(8,12),(7,11),(6,10),(5,10),(14,15),(15,14),(16,13),(17,12),(18,10),(12,9),(12,8),(13,6),(11,11),(8,9),(7,7),(17,9)): rect(i,p[0],p[1],2,2,'mad1')
+par('arbol_seco.png',24,32,seco,tocon2)
+def lena(l):
+    def f(i):
+        for x,y in (((2,10),(7,10),(4,6),(9,6),(6,2)) if l else ((3,11),)): rect(i,x,y,5,4,'mad2'); rect(i,x+1,y+1,3,2,'mad3'); px(i,'mad1',(x+2,y+1))
+    return f
+par('lena.png',16,16,lena(1),lena(0))
+def anaquel(l):
+    def f(i):
+        rect(i,0,1,16,14,'gris3'); rect(i,1,2,14,4,'sombra'); rect(i,1,7,14,4,'sombra'); rect(i,0,12,16,2,'gris2')
+        if l:
+            for n in range(5): rect(i,1+n*3,3,2,3,['rojo','fuego1','blanco','pasto2','azul'][n]); rect(i,1+n*3,8,2,3,['blanco','rojo','azul','fuego2','blanco'][n])
+    return f
+par('anaquel.png',16,16,anaquel(1),anaquel(0))
+def casillero(l):
+    def f(i):
+        rect(i,2,1,12,14,'metal1'); rect(i,2,1,12,1,'metal2')
+        for x in (3,8): 
+            if l: rect(i,x,3,4,11,'lam2'); rect(i,x+1,4,2,1,'gris1'); px(i,'fuego1',(x+3,8))
+            else: rect(i,x,3,4,11,'negro')
+    return f
+par('casillero.png',16,16,casillero(1),casillero(0))
+def bomba(l):
+    def f(i):
+        rect(i,3,5,9,18,'rojo'); rect(i,3,5,2,18,'tej2'); rect(i,2,22,11,2,'gris1'); rect(i,5,8,5,4,'blanco' if l else 'negro'); rect(i,4,3,7,2,'blanco')
+        if l: rect(i,12,10,1,8,'negro'); rect(i,12,9,2,2,'gris1')
+        else: rect(i,5,14,5,6,'negro'); px(i,'gris2',(6,15),(8,18))
+    return f
+par('bomba.png',16,24,bomba(1),bomba(0))
+def tractor(l):
+    def f(i):
+        rect(i,4,8,14,8,'pasto1' if l else 'pasto3'); rect(i,17,3,9,13,'pasto1' if l else 'pasto3'); rect(i,18,4,6,5,'vid1' if l else 'negro'); rect(i,6,4,2,4,'gris1'); d=ImageDraw.Draw(i); d.ellipse((18,10,29,21),fill=c('negro')); d.ellipse((21,13,26,18),fill=c('linea')); d.ellipse((3,14,10,21),fill=c('negro')); px(i,'linea',(6,17),(7,17)); px(i,'fuego1' if l else 'sombra',(4,10))
+    return f
+par('tractor.png',32,22,tractor(1),tractor(0))
+def trigo(l):
+    def f(i):
+        for n,x in enumerate(range(0,16,2)):
+            y=[3,5,2,4,6,3,5,4][n]
+            if l: rect(i,x,y+3,1,13-y,'trigo2'); rect(i,x,y,2,4,'trigo1'); px(i,'fuego1',(x,y+1))
+            else: rect(i,x,13,1,3,'trigo2')
+    return f
+H=lienzo(32,16)
+for k,f in enumerate((trigo(1),trigo(0))): i=lienzo(16,16); f(i); H.paste(i,(16*k,0))
+guardar(H,'trigo.png')
+
 # ---------- piezas de construcción (16x16, la fogata y la trampa tienen cuadros)
 def muro(i):
     for x in (0,4,8,12): rect(i,x,2,4,14,'mad2'); rect(i,x,2,1,14,'mad1'); rect(i,x+2,3,1,12,'mad3'); rect(i,x+1,1,2,1,'mad3')
@@ -230,7 +376,7 @@ for k,pts in enumerate(([(4,3),(5,4),(5,5),(6,6),(11,9),(10,10),(10,11)],[(4,3),
 guardar(H,'grietas.png')
 
 # ---------- iconos 12x12: madera chatarra comida vida hambre golpe mano martillo reparar sol luna candado pausa demoler cerrar calavera
-N=['madera','chatarra','comida','vida','hambre','golpe','mano','martillo','reparar','sol','luna','candado','pausa','demoler','cerrar','calavera']
+N=['madera','chatarra','comida','vida','hambre','golpe','mano','martillo','reparar','sol','luna','candado','pausa','demoler','cerrar','calavera','mapa','fogata']
 I=lienzo(12*len(N),12)
 def ic(n,f):
     i=lienzo(12,12); f(i); contorno(i); I.paste(i,(12*N.index(n),0))
@@ -250,6 +396,8 @@ ic('pausa',lambda i:(rect(i,3,2,2,8,'blanco'),rect(i,7,2,2,8,'blanco')))
 ic('demoler',lambda i:(rect(i,3,4,6,6,'rojo'),rect(i,2,2,8,1,'metal2'),rect(i,5,1,2,1,'metal2'),px(i,'blanco',(4,5),(4,6),(4,7),(7,5),(7,6),(7,7))))
 ic('cerrar',lambda i:[(rect(i,2+k,2+k,2,1,'blanco'),rect(i,8-k,2+k,2,1,'blanco')) for k in range(7)])
 ic('calavera',lambda i:(rect(i,2,2,8,5,'blanco'),rect(i,3,1,6,1,'blanco'),rect(i,4,7,4,3,'blanco'),rect(i,3,4,2,2,'negro'),rect(i,7,4,2,2,'negro'),px(i,'negro',(5,9),(6,9))))
+ic('mapa',lambda i:(rect(i,1,2,10,8,'tierra2'),rect(i,4,2,1,8,'mad2'),rect(i,8,2,1,8,'mad2'),rect(i,2,4,2,2,'hoja3'),rect(i,5,6,3,1,'agua3'),px(i,'sangre',(9,7),(10,8),(10,6),(9,5))))
+ic('fogata',lambda i:(rect(i,3,9,6,1,'mad2'),rect(i,4,5,4,4,'fuego3'),rect(i,5,3,2,5,'fuego2'),rect(i,5,6,2,2,'fuego1')))
 guardar(I,'iconos.png')
 
 # ---------- botones redondos (normal, presionado) y luz por escalones
@@ -270,53 +418,3 @@ g.resize((192,192),0).save(os.path.join(A,'icono.png'))
 fg=lienzo(36,36); fg.alpha_composite(f,(10,9)); fg.resize((432,432),0).save(os.path.join(A,'icono_frente.png'))
 bg=lienzo(36,36); rect(bg,0,0,36,36,'sombra'); rect(bg,0,23,36,13,'pasto3'); bg.resize((432,432),0).save(os.path.join(A,'icono_fondo.png'))
 
-# ================= MAPA fijo (datos/mapa.txt): se puede editar a mano =================
-W,HH=64,48; q=random.Random(21)
-s=[['.']*W for _ in range(HH)]; o=[[' ']*W for _ in range(HH)]
-for x in range(W):
-    for y in (22,23,24): s[y][x]='a'
-    s[23][x]='-'; s[21][x]=s[25][x]='v'
-for y in range(HH):
-    for x in (30,31,32): s[y][x]='a'
-    s[y][31]='|'
-    if not 21<=y<=25: s[y][29]=s[y][33]='v'
-for y in range(22,25):
-    for x in range(30,33): s[y][x]='a'
-for x in (29,33): s[21][x]=s[25][x]='v'
-def casa(x,y,w,h,puertas,cosas):
-    for j in range(y,y+h):
-        for i in range(x,x+w):
-            borde = i in(x,x+w-1) or j in (y,y+h-1)
-            s[j][i]='#' if borde else '_'
-    for i,j in puertas: s[j][i]='_'
-    for (i,j),k in cosas.items(): o[y+j][x+i]=k
-casa(9,12,10,8,[(13,19),(14,19)],{(1,1):'D',(2,1):'E',(8,1):'M',(8,5):'M',(5,1):'D'})
-casa(40,10,11,9,[(45,18),(46,18),(40,14)],{(1,1):'E',(2,1):'E',(9,1):'D',(9,6):'M',(4,1):'M',(1,6):'M'})
-casa(12,29,9,8,[(16,29),(20,33)],{(1,6):'D',(2,6):'D',(7,6):'E',(1,1):'M'})
-casa(42,30,12,8,[(47,30),(48,30),(42,34)],{(1,6):'E',(10,1):'D',(10,6):'M',(5,6):'E',(6,6):'D'})
-for x,y in((20,22),(38,24),(52,22),(8,24),(57,20)): o[y][x]='A'
-for x,y in((31,9),(30,38)): o[y][x]='A'
-for x,y in((21,20),(28,26),(34,20),(39,26),(50,20),(11,26),(34,36),(28,10)): o[y][x]='B'
-for x in range(7,12): o[40][x]='C'
-for x in range(44,50): o[41][x]='C'
-for x in range(20,25): o[8][x]='C'
-def libre(x,y): return s[y][x]=='.' and o[y][x]==' '
-def lejos(x,y,n=1): return all(not(0<=x+i<W and 0<=y+j<HH) or (o[y+j][x+i]==' ' and s[y+j][x+i] in '.') for i in range(-n,n+1) for j in range(-n,n+1))
-# claro central libre para la base, alrededor de (25,30) y (36,15)
-def claro(x,y): return (22<=x<=28 and 27<=y<=35)
-k=0
-while k<95:
-    x,y=q.randrange(1,W-1),q.randrange(2,HH-1)
-    peso=1 if (x<7 or x>56 or y<8 or y>39) else .35
-    if q.random()<peso and libre(x,y) and lejos(x,y) and not claro(x,y): o[y][x]='T'; k+=1
-k=0
-while k<26:
-    x,y=q.randrange(2,W-2),q.randrange(2,HH-2)
-    if libre(x,y) and lejos(x,y) and not claro(x,y): o[y][x]='F'; k+=1
-for _ in range(9):
-    x,y=q.randrange(2,W-5),q.randrange(2,HH-4)
-    for j in range(3):
-        for i in range(4):
-            if s[y+j][x+i]=='.' and q.random()<.8: s[y+j][x+i]=':'
-with open(os.path.join(R,'datos','mapa.txt'),'w') as f:
-    f.write('\n'.join(''.join(l) for l in s)+'\n=\n'+'\n'.join(''.join(l).replace(' ','·') for l in o)+'\n')
