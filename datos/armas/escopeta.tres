@@ -1,0 +1,23 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/datos/datos_arma.gd" id="1"]
+[ext_resource type="Texture2D" path="res://arte/arma_escopeta.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+textura = ExtResource("2")
+id = "escopeta"
+nombre = "Escopeta"
+descripcion = "De cerca no perdona"
+rareza = 1
+tipo = "bala"
+dano = 13
+alcance = 75.0
+pausa = 0.8
+usos = 20
+color = Color(1.000, 0.941, 0.690, 1)
+sonido = "escopetazo"
+perdigones = 6
+dispersion = 34.0
+empuje = 150.0
+ruido = 180.0

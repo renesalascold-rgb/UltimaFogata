@@ -1,0 +1,12 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/datos/datos_agua.gd" id="1"]
+[ext_resource type="Texture2D" path="res://arte/agua_cafe.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+textura = ExtResource("2")
+id = "cafe"
+nombre = "Café de olla"
+descripcion = "Te levantas solo una vez"
+color = Color(0.690, 0.502, 0.376, 1)

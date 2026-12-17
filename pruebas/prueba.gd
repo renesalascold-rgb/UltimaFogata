@@ -231,6 +231,8 @@ func _ready() -> void:
 	ok(m.ciclo.numero == 4 and m.estructuras.size() == n_est and is_equal_approx(m.jugador.vida, 63.0), "recupera día, base y vida")
 	ok(m.mejoras.has("bate_clavos") and m.recursos[ca].queda == 2, "recupera mejoras y recursos")
 
+	await _armas()
+
 	print("Noche completa con 50 zombies")
 	await nuevo()
 	sin_zombies()
@@ -303,3 +305,145 @@ func _solo(r: PuntoRecurso) -> bool:
 			if c != r.celda and (m.recursos.has(c) or m._es_pared(c)):
 				return false
 	return true
+
+
+# --- Armas, escondites y aguas ------------------------------------------------------
+
+func _fila_zombies(n: int, dist: float, sep: float) -> Array[Zombie]:
+	for z in m.zombies: z.apagar()
+	var res: Array[Zombie] = []
+	for i in n:
+		var z := m.soltar_zombie(m.tipos_zombie["caminante"], m.jugador.position + Vector2(dist + sep * i, 0), true)
+		z.set_physics_process(false)
+		z.vida = 200
+		res.append(z)
+	return res
+
+
+func _con(id: String) -> Jugador:
+	var j := m.jugador
+	j.armas.clear()
+	j.activa = 0
+	j.recibir_arma(id, m.armas[id].usos)
+	j._pausa_golpe = 0.0
+	return j
+
+
+func _armas() -> void:
+	print("Armas")
+	await nuevo()
+	m.ciclo.set_process(false)
+	m.jugador.hambre_por_segundo = 0.0
+	for h in m.hallazgos.lista.values(): m.hallazgos.borrar(h.id)
+	var encontrables := m.armas.values().filter(func(a: DatosArma) -> bool: return a.usos > 0)
+	ok(encontrables.size() == 13, "hay %d armas para encontrar" % encontrables.size())
+	for a: DatosArma in encontrables:
+		var j := _con(a.id)
+		var zs := _fila_zombies(3, 20.0, 6.0)
+		j.golpear()
+		await esperar(0.5)
+		var heridos := zs.filter(func(z: Zombie) -> bool: return z.vida < 200).size()
+		if a.tipo == "vacio":
+			ok(m.combate._agujeros.size() == 1 and m.efectos.get_children().any(func(n: Node) -> bool: return n is EfectoArma), "%s: abre un agujero" % a.nombre)
+			await esperar(2.6)
+			heridos = zs.filter(func(z: Zombie) -> bool: return z.vida < 200).size()
+		ok(heridos >= 1 and int(j.armas[0].usos) == a.usos - 1, "%s: hiere a %d y se gasta" % [a.nombre, heridos])
+	var j := _con("rifle")
+	var zs := _fila_zombies(5, 30.0, 15.0)
+	j.golpear()
+	ok(zs.filter(func(z: Zombie) -> bool: return z.vida < 200).size() == 3, "el rifle atraviesa a tres")
+	j = _con("escarcha")
+	zs = _fila_zombies(1, 20.0, 0.0)
+	j.golpear()
+	ok(zs[0].helado() and zs[0]._velocidad() < 10.0, "la escarcha frena")
+	j = _con("brasas")
+	zs = _fila_zombies(1, 20.0, 0.0)
+	j.golpear()
+	zs[0].set_physics_process(true)
+	var v := zs[0].vida
+	m.jugador.vida = 100000.0
+	await esperar(1.2)
+	ok(zs[0].vida < v, "las brasas siguen quemando")
+	j = _con("trueno")
+	zs = _fila_zombies(4, 20.0, 40.0)
+	for i in 4:
+		j._pausa_golpe = 0.0
+		j.golpear()
+	ok(zs[3].vida < 200, "al cuarto golpe el trueno salta al más lejano")
+	j = _con("carmesi")
+	j.vida = 50.0
+	zs = _fila_zombies(2, 18.0, 4.0)
+	j.golpear()
+	ok(j.vida > 50.0, "la hoja carmesí cura")
+	j = _con("revolver")
+	zs = _fila_zombies(0, 0.0, 0.0)
+	j.golpear()
+	ok(int(j.armas[0].usos) == m.armas["revolver"].usos, "sin nadie a la vista no gasta tiros")
+	# Detrás de una pared no se puede apuntar.
+	j.position = Mundo.centro(Vector2i(19, 10))
+	var afuera := m.soltar_zombie(m.tipos_zombie["caminante"], Mundo.centro(Vector2i(19, 5)), true)
+	afuera.set_physics_process(false)
+	ok(m.combate.blanco(j, j.arma_actual()) == null, "las paredes tapan los tiros")
+	j.position = Mundo.centro(m.mapa.inicio)
+	j = _con("revolver")
+	j.armas[0].usos = 1
+	_fila_zombies(1, 40.0, 0.0)
+	j.golpear()
+	ok(j.armas.is_empty() and j.activa == 0, "al último uso se rompe y vuelve el bate")
+	j.recibir_arma("machete", 10)
+	j.recibir_arma("rifle", 5)
+	ok(j.activa == 2, "caben dos")
+	var suelta := j.recibir_arma("cometa", 20)
+	ok(suelta.id == "rifle" and j.armas.size() == 2, "la tercera cambia la que traes en la mano")
+	tocar(m.hud._ranuras[1].global_position + Vector2(10, 10), 4)
+	tocar(m.hud._ranuras[1].global_position + Vector2(10, 10), 4, false)
+	ok(j.activa == 1, "se elige tocando la ranura")
+
+	print("Escondites")
+	m.hallazgos.amanecer(1)
+	var l := m.hallazgos.lista.values()
+	var celdas := {}
+	for h: Hallazgo in l: celdas[h.celda] = true
+	ok(l.size() >= 12 and celdas.size() == l.size(), "aparecen %d, cada uno en su lugar" % l.size())
+	ok(l.filter(func(h: Hallazgo) -> bool: return h.tipo == "carrito").size() == 3, "hay tres carritos")
+	ok(l.any(func(h: Hallazgo) -> bool: return h.arma() and h.position.distance_to(j.position) < 170.0), "el primer día hay un arma cerca")
+	var antes := celdas
+	m.hallazgos.amanecer(3)
+	ok(m.hallazgos.lista.values().any(func(h: Hallazgo) -> bool: return not antes.has(h.celda)), "días después cambian de lugar")
+	ok(m.hallazgos.lista.values().any(func(h: Hallazgo) -> bool: return h.marca), "hay un rumor marcado en el mapa")
+	var cuenta := [0, 0, 0, 0]
+	for i in 400: cuenta[m.armas[m.hallazgos._arma_al_azar(4).id].rareza] += 1
+	ok(cuenta[2] > cuenta[0], "en lo más peligroso salen mejores armas %s" % [cuenta])
+	for h in m.hallazgos.lista.values(): m.hallazgos.borrar(h.id)
+	var cofre := m.hallazgos.poner("caja", m.mapa.inicio + Vector2i(1, 0), { "c": "arma", "id": "aurora", "usos": 50 }, 3)
+	m.interactuar()
+	m.interactuar(false)
+	ok(cofre.abierto, "se abre interactuando")
+	m.interactuar(false)
+	ok(cofre.arma() != null and cofre.arma().id == "aurora", "con la mano sostenida no se cambia el arma sin querer")
+	m.interactuar()
+	ok(j.arma_actual().id == "aurora" and cofre.arma().id == "machete", "al tocar de nuevo la intercambia")
+	m.hallazgos.caer_meteorito()
+	ok(m.hallazgos.lista.values().any(func(h: Hallazgo) -> bool: return h.tipo == "crater" and h.arma().rareza == 3), "el meteorito trae un arma espacial")
+
+	print("Aguas")
+	m.hallazgos.borrar(cofre.id)
+	dar(20)
+	j.vida = 100.0
+	var carrito := m.hallazgos.poner("carrito", m.mapa.inicio + Vector2i(1, 0), { "c": "agua", "id": "jamaica" }, 3)
+	m.interactuar()
+	ok(j.aguas == ["jamaica"] and m.inventario.chatarra == 8 and is_equal_approx(j.tope_vida(), 160.0), "jamaica: cuesta 12 y sube la vida")
+	m.interactuar()
+	ok(m.inventario.chatarra == 8, "no se compra dos veces")
+	m.hallazgos.borrar(carrito.id)
+	j.beber("cafe")
+	m.guardar()
+	await nuevo(true)
+	j = m.jugador
+	ok(j.aguas.size() == 2 and j.armas.size() == 2 and j.arma_actual().id == "aurora", "se guardan armas y aguas")
+	for z in m.zombies: z.apagar()
+	j.recibir_dano(5000, Vector2.ZERO)
+	await esperar(1.0)
+	ok(j.muerto and not m._terminada and j.aguas.is_empty(), "al caer se pierden las aguas")
+	await esperar(2.6)
+	ok(not j.muerto and j.vida >= 45.0, "el café de olla lo levanta solo")

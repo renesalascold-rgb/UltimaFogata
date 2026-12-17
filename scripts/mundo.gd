@@ -26,6 +26,9 @@ var piezas := {}
 var tipos_zombie := {}
 var tipos_recurso := {}
 var recetas := {}
+var armas := {}
+var aguas := {}
+var equipos := {} ## Armas y aguas de quien se fue, por nombre, por si vuelve
 var mapa: Mapa
 var tamano := Vector2i.ZERO ## Del mapa, en casillas
 var accesos: Array[int] = [] ## Por dónde llega la horda esta noche (índices de mapa.accesos)
@@ -63,6 +66,8 @@ var _terminada := false
 @onready var ciclo: Ciclo = $Ciclo
 @onready var camara: Camera2D = Camera2D.new()
 @onready var hud: Hud = $Hud
+@onready var combate: Combate = $Combate
+@onready var hallazgos: Hallazgos = $Hallazgos
 
 
 static func a_celda(p: Vector2) -> Vector2i:
@@ -78,6 +83,10 @@ func _ready() -> void:
 	tipos_zombie = Juego.cargar_datos("res://datos/zombies")
 	tipos_recurso = Juego.cargar_datos("res://datos/recursos")
 	recetas = Juego.cargar_datos("res://datos/recetas")
+	armas = Juego.cargar_datos("res://datos/armas")
+	aguas = Juego.cargar_datos("res://datos/aguas")
+	combate.mundo = self
+	hallazgos.mundo = self
 	es_servidor = Red.soy_anfitrion()
 	sincronizado = es_servidor
 	ciclo.replica = not es_servidor
@@ -102,9 +111,12 @@ func _ready() -> void:
 		jugador.position = Vector2(guardada.x, guardada.y)
 		jugador.vida = guardada.vida
 		jugador.hambre = guardada.hambre
+		jugador.imponer_equipo(equipos.get("anfitrion", {}))
 	hud.iniciar(self)
 	if es_servidor:
 		_zombies_sueltos()
+		if guardada.is_empty():
+			hallazgos.amanecer(1)
 		# Los que cargaron más rápido que el anfitrión.
 		for id in Red.listos:
 			entra(id)
@@ -126,7 +138,10 @@ func _exit_tree() -> void:
 
 func _ficha(id: int, pos: Vector2) -> Dictionary:
 	var datos: Dictionary = Red.jugadores.get(id, { "nombre": Juego.nombre, "color": 0 })
-	return { "nombre": datos.nombre, "color": datos.color, "pos": pos }
+	var f := { "nombre": datos.nombre, "color": datos.color, "pos": pos, "equipo": {} }
+	if jugadores.has(id):
+		f.equipo = jugadores[id].equipo()
+	return f
 
 
 func crear_jugador(id: int, ficha: Dictionary) -> Jugador:
@@ -165,6 +180,7 @@ func quitar_jugador(id: int) -> void:
 ## Anfitrión: un cliente ya cargó el mapa.
 func entra(id: int) -> void:
 	var j := crear_jugador(id, _ficha(id, _lugar_libre()))
+	j.imponer_equipo(equipos.get(j.nombre, {}))
 	if _terminada:
 		j.estado = Jugador.Estado.FUERA
 	var d := _empaquetar()
@@ -180,6 +196,8 @@ func entra(id: int) -> void:
 
 ## Anfitrión: alguien se desconectó.
 func sale(id: int) -> void:
+	if jugadores.has(id):
+		equipos[jugadores[id].nombre] = jugadores[id].equipo().duplicate(true)
 	quitar_jugador(id)
 	Canal.sale(id)
 	revisar_derrota()
@@ -192,6 +210,7 @@ func recibir_estado(d: Dictionary) -> void:
 	for id in d.jugadores:
 		var j := crear_jugador(id, d.jugadores[id])
 		j.fijar_posicion(d.jugadores[id].pos)
+		j.imponer_equipo(d.jugadores[id].equipo)
 	ciclo.imponer(int(d.numero), int(d.fase), d.tiempo, false)
 	sincronizado = true
 	hud.al_sincronizar()
@@ -384,7 +403,7 @@ func motivo_no_construir(pieza: DatosPieza, c: Vector2i, quien: Jugador = jugado
 		return "Primero haz un banco"
 	if not tiene(pieza.costo):
 		return "Te faltan materiales"
-	if not Rect2i(Vector2i.ZERO, tamano).has_point(c) or _es_pared(c) or recursos.has(c) or estructuras.has(c):
+	if not Rect2i(Vector2i.ZERO, tamano).has_point(c) or _es_pared(c) or recursos.has(c) or estructuras.has(c) or hallazgos.en(c):
 		return "Casilla ocupada"
 	if centro(c).distance_to(quien.position) > ALCANCE_CONSTRUIR * T:
 		return "Muy lejos"
@@ -485,7 +504,7 @@ func fogata_cercana(p: Vector2, radio: float) -> Estructura:
 # --- Interacción ------------------------------------------------------------
 
 ## Lo que el botón Interactuar usaría ahora: [tipo, objeto] o [].
-## tipo: "levantar", "recolectar", "reparar" o "banco".
+## tipo: "levantar", "abrir", "tomar", "comprar", "recolectar", "reparar" o "banco".
 func objetivo(quien: Jugador = jugador) -> Array:
 	var mejor: Array = []
 	var dist := 24.0
@@ -493,6 +512,10 @@ func objetivo(quien: Jugador = jugador) -> Array:
 	for j: Jugador in jugadores.values():
 		if j != quien and j.estado == Jugador.Estado.CAIDO and j.position.distance_to(quien.position) < dist:
 			return ["levantar", j]
+	var h := hallazgos.cercano(quien.position, 22.0)
+	if h:
+		mejor = ["comprar" if h.tipo == "carrito" else ("tomar" if h.abierto else "abrir"), h]
+		dist = h.position.distance_to(quien.position)
 	for dy in range(-2, 3):
 		for dx in range(-2, 3):
 			var c := base + Vector2i(dx, dy)
@@ -513,13 +536,19 @@ func objetivo(quien: Jugador = jugador) -> Array:
 	return mejor
 
 
-## Botón Interactuar del jugador local.
-func interactuar() -> void:
+## Botón Interactuar del jugador local. `nuevo` es false si la mano ya venía presionada:
+## así no se compran ni se cambian armas sin querer.
+func interactuar(nuevo := true) -> void:
 	var o := objetivo()
 	if o.is_empty():
 		return
+	if o[0] in ["banco", "tomar", "comprar"] and not nuevo:
+		return
 	if o[0] == "banco":
 		hud.abrir_banco()
+	elif o[0] == "comprar" and hallazgos.motivo_no_comprar(jugador, o[1]) != "":
+		Sonido.tocar("error")
+		texto_flotante(jugador.position, hallazgos.motivo_no_comprar(jugador, o[1]), Color("f08a2a"))
 	elif o[0] == "recolectar" and inventario[o[1].datos.recurso] >= capacidad():
 		Sonido.tocar("error")
 		texto_flotante(jugador.position, "Mochila llena", Color("f08a2a"))
@@ -554,7 +583,10 @@ func ejecutar(id: int, accion: String, datos: Array, pos: Vector2) -> void:
 	match accion:
 		"golpe":
 			if d is Vector2 and d.is_finite():
-				_golpear(j, d)
+				combate.atacar(j, d)
+		"arma":
+			if d is int:
+				j.elegir_arma(d)
 		"interactuar":
 			_interactuar(j)
 		"comer":
@@ -582,21 +614,6 @@ func ejecutar(id: int, accion: String, datos: Array, pos: Vector2) -> void:
 				Canal.efecto("amanecer", j.position)
 
 
-func _golpear(j: Jugador, dir: Vector2) -> void:
-	var acerto := false
-	# Un poco más de alcance para los clientes: ven a los zombies con algo de retraso.
-	var alcance := j.alcance + (0.0 if j.es_local else 5.0)
-	for z in zombies:
-		if not z.vivo() or z.position.distance_to(j.position) > alcance:
-			continue
-		var hacia := j.position.direction_to(z.position)
-		if absf(dir.angle_to(hacia)) < 1.2:
-			z.recibir_dano(j.dano_bate_clavos if mejoras.has("bate_clavos") else j.dano_bate, hacia * 110.0)
-			acerto = true
-	ver_golpe(j, dir, acerto)
-	Canal.golpe(j.id, dir, acerto)
-
-
 func _comer(j: Jugador) -> void:
 	if inventario.comida <= 0:
 		return
@@ -619,6 +636,8 @@ func _interactuar(j: Jugador) -> void:
 			if caido.rescate >= caido.toques_rescate - 0.75:
 				caido.levantar(35.0)
 				Canal.efecto("amanecer", caido.position, "¡De pie!", Color("f6d64a"))
+		"abrir", "tomar", "comprar":
+			hallazgos.usar(j, o[1])
 		"recolectar":
 			var r: PuntoRecurso = o[1]
 			if recibir(r.datos.recurso, 1) == 0:
@@ -873,6 +892,7 @@ func _cambiar_fase_servidor(fase: int) -> void:
 			muertos_noche = 0
 			piezas_perdidas = 0
 			_preparar_horda()
+			hallazgos.anochecer(ciclo.numero)
 			# Los que andaban sueltos cerca se suman a la horda; los lejanos se retiran.
 			for z in zombies:
 				if z.vivo() and _lejania(z.position) > 260.0:
@@ -897,6 +917,7 @@ func _cambiar_fase_servidor(fase: int) -> void:
 				if r.celda == c and r.revisar_dia(ciclo.numero):
 					Canal.recurso(c, r.queda)
 			_zombies_sueltos()
+			hallazgos.amanecer(ciclo.numero)
 			guardar()
 
 
@@ -920,6 +941,9 @@ func _revisar_listos() -> void:
 func revisar_derrota() -> void:
 	if not es_servidor or _terminada or not activos().is_empty():
 		return
+	for j: Jugador in jugadores.values():
+		if j.renace > 0.0:
+			return # El café de olla todavía lo levanta
 	_terminada = true
 	ciclo.set_process(false)
 	Juego.borrar_partida()
@@ -961,7 +985,7 @@ func _tomar_foto() -> PackedByteArray:
 		_poner_pos(b, j.position)
 		b.put_u8(int(fposmod(j._dir.angle(), TAU) / TAU * 255.0))
 		b.put_u8(j.estado | (4 if (j.velocity.length() > 10.0 if j.es_local else j._red_mueve) else 0))
-		b.put_u8(ceili(clampf(j.vida, 0.0, 100.0)))
+		b.put_u8(ceili(clampf(j.vida, 0.0, 255.0)))
 		b.put_u8(ceili(j.hambre))
 		b.put_u8(int(maxf(j.desangre, 0.0)))
 		b.put_u8(int(j.rescate * 10.0))
@@ -973,7 +997,7 @@ func _tomar_foto() -> PackedByteArray:
 		b.put_u8(tipos.find(z.datos.id))
 		_poner_pos(b, z.position)
 		b.put_u8(z.sprite.frame)
-		b.put_u8((1 if z.sprite.flip_h else 0) | (2 if not z.vivo() else 0) | (4 if z.herido else 0))
+		b.put_u8((1 if z.sprite.flip_h else 0) | (2 if not z.vivo() else 0) | (4 if z.herido else 0) | (8 if z.ardiendo() else 0) | (16 if z.helado() else 0))
 		z.herido = false
 	return b.data_array
 
@@ -1013,7 +1037,7 @@ func leer_foto(bytes: PackedByteArray) -> void:
 		var pos := Vector2(b.get_u16(), b.get_u16()) / 32.0
 		var cuadro := b.get_u8()
 		var marcas := b.get_u8()
-		zombies[i].seguir(tipo, pos, cuadro, marcas & 1 != 0, marcas & 2 != 0, marcas & 4 != 0)
+		zombies[i].seguir(tipo, pos, cuadro, marcas & 1 != 0, marcas & 2 != 0, marcas & 4 != 0, marcas & 8 != 0, marcas & 16 != 0)
 		vistos[i] = true
 	for z in zombies:
 		if z.estado != Zombie.Estado.INACTIVO and not vistos.has(z.indice):
@@ -1028,6 +1052,9 @@ func guardar() -> void:
 	d["y"] = jugador.position.y
 	d["vida"] = jugador.vida
 	d["hambre"] = jugador.hambre
+	for j: Jugador in jugadores.values():
+		equipos["anfitrion" if j.es_local else j.nombre] = j.equipo().duplicate(true)
+	d["equipos"] = equipos
 	Juego.escribir_partida(d)
 
 
@@ -1045,6 +1072,7 @@ func _empaquetar() -> Dictionary:
 		"numero": ciclo.numero, "muertos": muertos_total,
 		"inventario": inventario, "mejoras": mejoras.keys(),
 		"estructuras": e, "recursos": r, "zonas": zonas_vistas.keys(), "accesos": accesos,
+		"hallazgos": hallazgos.fichas(),
 	}
 
 
@@ -1060,6 +1088,8 @@ func _restaurar(d: Dictionary) -> void:
 			poner_estructura(piezas[e[0]], Vector2i(int(e[1]), int(e[2])), int(e[3]))
 	for z in d.zonas:
 		zonas_vistas[int(z)] = true
+	equipos = d.get("equipos", {})
+	hallazgos.restaurar(d.hallazgos)
 	accesos.clear()
 	for i in d.accesos:
 		accesos.append(int(i))
@@ -1069,6 +1099,12 @@ func _restaurar(d: Dictionary) -> void:
 			p.queda = int(r[2])
 			p.vuelve_el_dia = int(r[3])
 			p.actualizar()
+
+
+## Aviso grande para todos: rumores y meteoritos.
+func anuncio(titulo: String, detalle: String) -> void:
+	Sonido.tocar("hallazgo", 0.0)
+	hud.aviso(titulo, detalle)
 
 
 # --- Efectos ----------------------------------------------------------------

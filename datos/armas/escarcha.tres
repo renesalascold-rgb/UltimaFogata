@@ -1,0 +1,22 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/datos/datos_arma.gd" id="1"]
+[ext_resource type="Texture2D" path="res://arte/arma_escarcha.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+textura = ExtResource("2")
+id = "escarcha"
+nombre = "Espada de escarcha"
+descripcion = "Congela. Cada 5 golpes: ventisca"
+rareza = 2
+tipo = "cuerpo"
+dano = 18
+alcance = 29.0
+pausa = 0.4
+usos = 50
+color = Color(0.624, 0.878, 1.000, 1)
+sonido = "filo"
+empuje = 50.0
+efecto = "hielo"
+golpes_especial = 5

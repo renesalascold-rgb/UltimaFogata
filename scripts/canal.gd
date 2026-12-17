@@ -20,7 +20,7 @@ func _a_todos(metodo: StringName, args: Array) -> void:
 
 # --- Cliente → anfitrión ----------------------------------------------------------
 
-## Una acción del jugador local: golpe, interactuar, comer, construir, demoler, fabricar, listo.
+## Una acción del jugador local: golpe, arma, interactuar, comer, construir, demoler, fabricar, listo.
 func pedir(accion: String, datos := []) -> void:
 	if mundo.es_servidor:
 		mundo.ejecutar(mundo.jugador.id, accion, datos, mundo.jugador.position)
@@ -151,6 +151,56 @@ func _zona(i: int) -> void:
 		mundo.zonas_vistas[i] = true
 
 
+func equipo(id: int, e: Dictionary) -> void:
+	_a_todos(&"_equipo", [id, e])
+
+
+@rpc("authority", "reliable")
+func _equipo(id: int, e: Dictionary) -> void:
+	if mundo and mundo.jugadores.has(id):
+		mundo.jugadores[id].imponer_equipo(e)
+
+
+func hallazgo(ficha: Dictionary) -> void:
+	_a_todos(&"_hallazgo", [ficha])
+
+
+@rpc("authority", "reliable")
+func _hallazgo(ficha: Dictionary) -> void:
+	if mundo and mundo.sincronizado:
+		mundo.hallazgos.imponer(ficha)
+
+
+func hallazgo_quitado(id: int) -> void:
+	_a_todos(&"_hallazgo_quitado", [id])
+
+
+@rpc("authority", "reliable")
+func _hallazgo_quitado(id: int) -> void:
+	if mundo:
+		mundo.hallazgos.borrar(id)
+
+
+func meteorito(pos: Vector2) -> void:
+	_a_todos(&"_meteorito", [pos])
+
+
+@rpc("authority", "reliable")
+func _meteorito(pos: Vector2) -> void:
+	if mundo:
+		mundo.hallazgos.ver_meteorito(pos)
+
+
+func anuncio(titulo: String, detalle: String) -> void:
+	_a_todos(&"_anuncio", [titulo, detalle])
+
+
+@rpc("authority", "reliable")
+func _anuncio(titulo: String, detalle: String) -> void:
+	if mundo:
+		mundo.anuncio(titulo, detalle)
+
+
 func recurso(c: Vector2i, queda: int) -> void:
 	_a_todos(&"_recurso", [c, queda])
 
@@ -204,6 +254,16 @@ func efecto(sonido: String, pos: Vector2, texto := "", color := Color.WHITE) -> 
 func _efecto(sonido: String, pos: Vector2, texto: String, color: Color) -> void:
 	if mundo:
 		mundo.ver_efecto(sonido, pos, texto, color)
+
+
+func disparo(clase: String, pts: PackedVector2Array, color: Color, tiempo: float, radio: float, sonido: String) -> void:
+	_a_todos(&"_disparo", [clase, pts, color, tiempo, radio, sonido])
+
+
+@rpc("authority", "unreliable")
+func _disparo(clase: String, pts: PackedVector2Array, color: Color, tiempo: float, radio: float, sonido: String) -> void:
+	if mundo:
+		mundo.combate.ver(clase, pts, color, tiempo, radio, sonido)
 
 
 func sangre(pos: Vector2) -> void:

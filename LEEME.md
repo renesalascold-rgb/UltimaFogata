@@ -6,7 +6,7 @@ Supervivencia zombie en pixel art para Android. Prototipo, etapa 1. Hecho en God
 1. Descarga Godot 4.8 (versión estándar, no .NET) de https://godotengine.org
 2. En Godot: Importar > elige `project.godot` > Importar y editar.
 3. F5 para jugar. En la computadora: WASD o flechas, Espacio golpea, E interactúa,
-   B construye, F come, Esc pausa. El ratón funciona como un dedo.
+   B construye, F come, 1 2 3 cambian de arma, Esc pausa. El ratón funciona como un dedo.
 
 ## Cambiar cosas sin programar
 | Quiero cambiar | Dónde |
@@ -16,6 +16,9 @@ Supervivencia zombie en pixel art para Android. Prototipo, etapa 1. Hecho en God
 | Zombies | `datos/zombies/*.tres` |
 | Piezas y sus costos | `datos/piezas/*.tres` |
 | Cuánto da cada árbol, auto, etc. | `datos/recursos/*.tres` |
+| Armas: daño, alcance, usos, rareza | `datos/armas/*.tres` |
+| Aguas frescas | `datos/aguas/*.tres` |
+| Cuántos escondites, carritos y meteoritos salen | `escenas/mundo.tscn`, nodo Hallazgos |
 | Mejoras del banco | `datos/recetas/*.tres` |
 | El mapa | `datos/mapa.txt` |
 | Farolas, bancas y demás | `datos/adornos/*.tres` |

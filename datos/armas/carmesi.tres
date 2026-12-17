@@ -1,0 +1,22 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/datos/datos_arma.gd" id="1"]
+[ext_resource type="Texture2D" path="res://arte/arma_carmesi.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+textura = ExtResource("2")
+id = "carmesi"
+nombre = "Hoja carmesí"
+descripcion = "Roba vida. Cada 5 golpes: tajo fantasma"
+rareza = 2
+tipo = "cuerpo"
+dano = 24
+alcance = 30.0
+pausa = 0.44
+usos = 45
+color = Color(1.000, 0.353, 0.439, 1)
+sonido = "filo"
+empuje = 60.0
+efecto = "vampiro"
+golpes_especial = 5

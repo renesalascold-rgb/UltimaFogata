@@ -14,6 +14,9 @@ var datos: DatosZombie
 var estado := Estado.INACTIVO
 var vida := 0
 var ruta: Array[Vector2i] = []
+var _fuego := 0.0 ## Segundos que le quedan ardiendo
+var _hielo := 0.0
+var _tic := 0.0
 var herido := false ## Se avisa una vez a los clientes
 var _pausa_ruta := 0.0
 var _pausa_ataque := 0.0
@@ -46,6 +49,9 @@ func activar(tipo: DatosZombie, pos: Vector2, perseguir: bool) -> void:
 	_destino = pos
 	_anim = randf() * 4.0
 	presa = null
+	_fuego = 0.0
+	_hielo = 0.0
+	sprite.self_modulate = Color.WHITE
 	show()
 	set_physics_process(true)
 
@@ -65,7 +71,8 @@ func recibir_dano(cantidad: int, empuje: Vector2) -> void:
 	if not vivo():
 		return
 	vida -= cantidad
-	_empuje = empuje
+	if empuje != Vector2.ZERO:
+		_empuje = empuje
 	estado = Estado.PERSEGUIR
 	Canal.sangre(position)
 	if vida <= 0:
@@ -76,13 +83,45 @@ func recibir_dano(cantidad: int, empuje: Vector2) -> void:
 		_brillar()
 
 
+func quemar(segundos: float) -> void:
+	_fuego = maxf(_fuego, segundos)
+	_hielo = 0.0
+
+
+func congelar(segundos: float) -> void:
+	_hielo = maxf(_hielo, segundos)
+	_fuego = 0.0
+
+
+func ardiendo() -> bool:
+	return _fuego > 0.0
+
+
+func helado() -> bool:
+	return _hielo > 0.0
+
+
+## Lo arrastra hacia un punto (agujero negro).
+func jalar(centro: Vector2, fuerza: float) -> void:
+	_empuje = position.direction_to(centro) * fuerza if position.distance_to(centro) > 5.0 else Vector2.ZERO
+
+
+func _velocidad() -> float:
+	return datos.velocidad * (0.3 if _hielo > 0.0 else 1.0)
+
+
+func _tenir(fuego: bool, hielo: bool) -> void:
+	sprite.self_modulate = Color(1.9, 1.0, 0.5) if fuego else (Color(0.6, 0.95, 1.7) if hielo else Color.WHITE)
+
+
 func _brillar() -> void:
 	sprite.modulate = Color(2.2, 1.6, 1.6)
 	create_tween().tween_property(sprite, "modulate", Color.WHITE, 0.15)
 
 
 ## En los clientes: copia lo que manda el anfitrión.
-func seguir(tipo: DatosZombie, pos: Vector2, cuadro: int, volteado: bool, muriendo: bool, golpeado: bool) -> void:
+func seguir(tipo: DatosZombie, pos: Vector2, cuadro: int, volteado: bool, muriendo: bool, golpeado: bool, fuego: bool, hielo: bool) -> void:
+	_tenir(fuego, hielo)
 	if estado == Estado.INACTIVO or datos != tipo or position.distance_to(pos) > 60.0:
 		datos = tipo
 		sprite.texture = tipo.textura
@@ -121,6 +160,16 @@ func _physics_process(delta: float) -> void:
 			apagar()
 		return
 
+	_hielo = maxf(_hielo - delta, 0.0)
+	if _fuego > 0.0:
+		_fuego -= delta
+		_tic -= delta
+		if _tic <= 0.0:
+			_tic = 0.5
+			recibir_dano(4, Vector2.ZERO)
+			if estado == Estado.MURIENDO:
+				return
+	_tenir(_fuego > 0.0, _hielo > 0.0)
 	_pausa_ataque = maxf(_pausa_ataque - delta, 0.0)
 	_tiempo_ataque = maxf(_tiempo_ataque - delta, 0.0)
 	var querer := Vector2.ZERO
@@ -164,7 +213,7 @@ func _vagar(delta: float) -> Vector2:
 		return Vector2.ZERO
 	if position.distance_to(_destino) < 3.0:
 		return Vector2.ZERO
-	return position.direction_to(_destino) * datos.velocidad * 0.5
+	return position.direction_to(_destino) * _velocidad() * 0.5
 
 
 func _perseguir(delta: float) -> Vector2:
@@ -184,7 +233,7 @@ func _perseguir(delta: float) -> Vector2:
 		_dir = position.direction_to(j.position)
 		if _pausa_ataque <= 0.0:
 			_golpear()
-			j.recibir_dano(datos.dano, _dir)
+			j.recibir_dano(roundi(datos.dano * mundo.ciclo.fuerza()), _dir)
 		return Vector2.ZERO
 
 	_pausa_ruta -= delta
@@ -194,7 +243,7 @@ func _perseguir(delta: float) -> Vector2:
 		mundo.pedir_ruta(self)
 
 	if d < 20.0 and not mundo.estructura_bloquea(mundo.a_celda(j.position)):
-		return position.direction_to(j.position) * datos.velocidad
+		return position.direction_to(j.position) * _velocidad()
 	while not ruta.is_empty() and position.distance_to(Mundo.centro(ruta[0])) < 4.0:
 		ruta.pop_front()
 	if ruta.is_empty():
@@ -206,10 +255,10 @@ func _perseguir(delta: float) -> Vector2:
 			_dir = position.direction_to(obstaculo.position)
 			if _pausa_ataque <= 0.0:
 				_golpear()
-				obstaculo.recibir_dano(datos.dano_estructura)
+				obstaculo.recibir_dano(roundi(datos.dano_estructura * mundo.ciclo.fuerza()))
 			return Vector2.ZERO
-		return position.direction_to(obstaculo.position) * datos.velocidad
-	return position.direction_to(Mundo.centro(ruta[0])) * datos.velocidad
+		return position.direction_to(obstaculo.position) * _velocidad()
+	return position.direction_to(Mundo.centro(ruta[0])) * _velocidad()
 
 
 ## La pieza que estorba para llegar a la siguiente casilla, o null.

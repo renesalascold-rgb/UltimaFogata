@@ -1,0 +1,20 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/datos/datos_arma.gd" id="1"]
+[ext_resource type="Texture2D" path="res://arte/bate.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+textura = ExtResource("2")
+id = "bate"
+nombre = "Bate"
+descripcion = "Nunca se rompe"
+rareza = 0
+tipo = "cuerpo"
+dano = 10
+alcance = 27.0
+pausa = 0.42
+usos = 0
+color = Color(1.000, 0.941, 0.690, 1)
+sonido = "aire"
+empuje = 110.0

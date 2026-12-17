@@ -89,6 +89,7 @@ func orden(codigo: String, datos: Array) -> void:
 		"golpear": m.jugador.golpear()
 		"construir": r = m.construir(m.piezas[datos[0]], datos[1])
 		"interactuar": m.interactuar()
+		"arma": m.hud.elegir_arma(datos[0])
 		"fabricar": r = m.fabricar(m.recetas[datos[0]])
 		"listo": m.hud._ventana.find_children("*", "BotonTactil", true, false)[0].soltado.emit()
 		"basura":
@@ -123,7 +124,13 @@ func resumen() -> Dictionary:
 	for c in m.recursos: r.append("%s %d" % [c, m.recursos[c].queda])
 	var j := {}
 	for id in m.jugadores: j[id] = [m.jugadores[id].position.round(), m.jugadores[id].estado, m.jugadores[id].nombre, m.jugadores[id].color]
-	return { "estructuras": hash(e), "n": e.size(), "recursos": hash(r), "inventario": m.inventario.duplicate(), "mejoras": m.mejoras.keys(),
+	var h := m.hallazgos.lista.values().map(func(x: Hallazgo) -> String: return "%d %s %s %s" % [x.id, x.celda, x.abierto, x.contenido.get("id", "")])
+	h.sort()
+	var q := {}
+	var ids := m.jugadores.keys()
+	ids.sort()
+	for id in ids: q[id] = [m.jugadores[id].armas.map(func(x: Dictionary) -> String: return "%s %d" % [x.id, x.usos]), m.jugadores[id].activa, m.jugadores[id].aguas]
+	return { "hallazgos": hash(h), "nh": h.size(), "equipos": str(q), "estructuras": hash(e), "n": e.size(), "recursos": hash(r), "inventario": m.inventario.duplicate(), "mejoras": m.mejoras.keys(),
 		"numero": m.ciclo.numero, "fase": m.ciclo.fase, "zombies": m.zombies_vivos(), "jugadores": j,
 		"capacidad": m.capacidad(), "ventana": m.hud._ventana != null, "estado": m.hud._estado.text }
 
@@ -135,7 +142,7 @@ func comparar(ids: Array, momento: String) -> void:
 		var suyo: Variant = await pedir(id, "resumen")
 		if suyo == null: continue
 		var iguales := true
-		for k in ["estructuras", "n", "recursos", "inventario", "mejoras", "numero", "fase", "zombies", "capacidad"]:
+		for k in ["hallazgos", "nh", "equipos", "estructuras", "n", "recursos", "inventario", "mejoras", "numero", "fase", "zombies", "capacidad"]:
 			if mio[k] != suyo[k]:
 				iguales = false
 				print("         %s: anfitrión %s, %s %s" % [k, mio[k], Red.nombre_de(id), suyo[k]])
@@ -227,6 +234,34 @@ func anfitrion() -> void:
 		await esperar(0.5)
 	ok(not z.vivo(), "Beto lo mata desde su celular")
 	await comparar([beto], "Tras la pelea")
+
+	print("Armas y aguas en grupo")
+	var pb := base + Vector2i(-3, 3)
+	await pedir(beto, "mover", [Mundo.centro(pb)])
+	await esperar(0.3)
+	m.hallazgos.poner("caja", pb + Vector2i(1, 0), { "c": "arma", "id": "cometa", "usos": 10 }, 1)
+	for i in 3:
+		await pedir(beto, "interactuar")
+		await esperar(0.15)
+	ok(m.jugadores[beto].arma_actual().id == "cometa", "Beto abre una caja y toma la Pistola Cometa")
+	var zc := m.soltar_zombie(m.tipos_zombie["caminante"], Mundo.centro(pb + Vector2i(0, 4)), true)
+	await esperar(0.3)
+	await pedir(beto, "golpear")
+	await esperar(0.15)
+	await pedir(ana, "foto", ["plasma"])
+	await esperar(0.5)
+	ok(not zc.vivo() and int(m.jugadores[beto].armas[0].usos) == 9, "le dispara a un zombie y gasta un uso")
+	await pedir(beto, "arma", [0])
+	await esperar(0.2)
+	ok(m.jugadores[beto].activa == 0, "Beto vuelve al bate")
+	for k in m.inventario: m.inventario[k] = 30
+	m._avisar_almacen()
+	m.hallazgos.poner("carrito", pb + Vector2i(1, 0), { "c": "agua", "id": "jamaica" }, 1)
+	await esperar(0.2)
+	await pedir(beto, "interactuar")
+	await esperar(0.2)
+	ok(m.jugadores[beto].aguas == ["jamaica"] and m.jugadores[beto].vida > 110.0, "Beto compra jamaica")
+	await comparar([ana, beto], "Con armas y aguas")
 
 	print("Caer y levantarse")
 	await pedir(ana, "mover", [Mundo.centro(base + Vector2i(1, 0))])

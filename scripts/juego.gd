@@ -4,7 +4,7 @@ extends Node
 const RUTA_PARTIDA := "user://partida.json"
 const RUTA_PARTIDA_LAN := "user://partida_lan.json" ## La guarda solo el anfitrión
 const RUTA_AJUSTES := "user://ajustes.cfg"
-const VERSION_PARTIDA := 2
+const VERSION_PARTIDA := 3
 
 var record := 0 ## Más noches sobrevividas en una partida
 var record_lan := 0 ## Lo mismo, jugando en grupo

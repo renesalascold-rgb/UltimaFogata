@@ -34,6 +34,45 @@ func _ready() -> void:
 		await get_tree().create_timer(0.7).timeout
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(ruta.path_join("z_%s.png" % p[0]))
+	# Cada arma en acción, de noche.
+	m.ciclo.fase = Ciclo.Fase.NOCHE
+	m.accesos.assign([2])
+	m.jugador.aguas.assign(["jamaica", "horchata", "cafe"])
+	var j := m.jugador
+	j.position = Mundo.centro(m.mapa.inicio)
+	for par in [["escopeta", 1, 0.03], ["rifle", 1, 0.03], ["bengalas", 1, 0.5], ["brasas", 5, 0.15], ["escarcha", 5, 0.2], ["trueno", 4, 0.05], ["carmesi", 5, 0.12], ["cometa", 1, 0.22], ["aurora", 1, 0.04], ["singularidad", 1, 1.3]]:
+		for z in m.zombies: z.apagar()
+		j.armas.clear()
+		j.activa = 0
+		j.recibir_arma("machete", 12)
+		j.recibir_arma(par[0], m.armas[par[0]].usos / 2)
+		j.vida = 130.0
+		for i in 9:
+			var z := m.soltar_zombie(m.tipos_zombie["corredor" if i % 3 == 0 else "caminante"], j.position + Vector2(18 + i * 9, -18 + (i * 17) % 40), true)
+			z.vida = 300
+		await get_tree().create_timer(0.25).timeout
+		for i in par[1]:
+			j._pausa_golpe = 0.0
+			j.golpear()
+		await get_tree().create_timer(par[2]).timeout
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(ruta.path_join("a_%s.png" % par[0]))
+	# Escondites y carrito, de día.
+	m.ciclo.fase = Ciclo.Fase.DIA
+	m.ciclo.tiempo = 30.0
+	for z in m.zombies: z.apagar()
+	for h in m.hallazgos.lista.values(): m.hallazgos.borrar(h.id)
+	var c := m.mapa.inicio
+	for x in [["caja", -5, "revolver"], ["maleta", -3, "escopeta"], ["monticulo", 3, "trueno"], ["baul", 5, "cometa"]]:
+		m.hallazgos.poner(x[0], c + Vector2i(x[1], 1), { "c": "arma", "id": x[2], "usos": 20 }, 1)
+		var h := m.hallazgos.poner(x[0], c + Vector2i(x[1], -2), { "c": "arma", "id": x[2], "usos": 20 }, 1)
+		h.abierto = true
+		h.actualizar()
+	m.hallazgos.poner("carrito", c + Vector2i(0, -1), { "c": "agua", "id": "tamarindo" }, 1)
+	m.hallazgos.poner("crater", c + Vector2i(0, 3), { "c": "arma", "id": "aurora", "usos": 20 }, 1, true)
+	await get_tree().create_timer(3.0).timeout
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(ruta.path_join("a_escondites.png"))
 	for i in 7: m.zonas_vistas[i] = true
 	m.hud.abrir_mapa()
 	await get_tree().create_timer(0.3, true).timeout

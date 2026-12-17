@@ -376,7 +376,7 @@ for k,pts in enumerate(([(4,3),(5,4),(5,5),(6,6),(11,9),(10,10),(10,11)],[(4,3),
 guardar(H,'grietas.png')
 
 # ---------- iconos 12x12: madera chatarra comida vida hambre golpe mano martillo reparar sol luna candado pausa demoler cerrar calavera
-N=['madera','chatarra','comida','vida','hambre','golpe','mano','martillo','reparar','sol','luna','candado','pausa','demoler','cerrar','calavera','mapa','fogata']
+N=['madera','chatarra','comida','vida','hambre','golpe','mano','martillo','reparar','sol','luna','candado','pausa','demoler','cerrar','calavera','mapa','fogata','estrella','meteoro']
 I=lienzo(12*len(N),12)
 def ic(n,f):
     i=lienzo(12,12); f(i); contorno(i); I.paste(i,(12*N.index(n),0))
@@ -398,6 +398,8 @@ ic('cerrar',lambda i:[(rect(i,2+k,2+k,2,1,'blanco'),rect(i,8-k,2+k,2,1,'blanco')
 ic('calavera',lambda i:(rect(i,2,2,8,5,'blanco'),rect(i,3,1,6,1,'blanco'),rect(i,4,7,4,3,'blanco'),rect(i,3,4,2,2,'negro'),rect(i,7,4,2,2,'negro'),px(i,'negro',(5,9),(6,9))))
 ic('mapa',lambda i:(rect(i,1,2,10,8,'tierra2'),rect(i,4,2,1,8,'mad2'),rect(i,8,2,1,8,'mad2'),rect(i,2,4,2,2,'hoja3'),rect(i,5,6,3,1,'agua3'),px(i,'sangre',(9,7),(10,8),(10,6),(9,5))))
 ic('fogata',lambda i:(rect(i,3,9,6,1,'mad2'),rect(i,4,5,4,4,'fuego3'),rect(i,5,3,2,5,'fuego2'),rect(i,5,6,2,2,'fuego1')))
+ic('estrella',lambda i:(rect(i,5,1,2,10,'fuego1'),rect(i,1,5,10,2,'fuego1'),rect(i,3,3,6,6,'fuego1'),rect(i,5,5,2,2,'blanco')))
+ic('meteoro',lambda i:(rect(i,2,5,5,5,'gris2'),rect(i,3,6,2,2,'blanco'),px(i,'fuego1',(7,4),(8,3),(9,2)),px(i,'fuego2',(6,3),(7,2),(8,5),(9,4),(10,1))))
 guardar(I,'iconos.png')
 
 # ---------- botones redondos (normal, presionado) y luz por escalones
@@ -411,6 +413,74 @@ L=Image.new('RGBA',(128,128),(0,0,0,0)); d=ImageDraw.Draw(L)
 for k in range(8):
     r=63-k*7; v=int(255*((k+1)/8)**1.3); d.ellipse((64-r,64-r,63+r,63+r),fill=(v,v,v,255))
 guardar(L,'luz.png')
+# ---------- armas: 22x11, apuntan a la derecha, el mango va a la izquierda
+P.update(acero1='#8f99a6',acero2='#c6ced6',acero3='#555d69',fue1='#ffd75a',fue2='#f07a24',fue3='#b8321c',hie1='#dff6ff',hie2='#8fd0ee',hie3='#4a86b8',tru1='#fff7a8',tru2='#b9a0ff',tru3='#6a4fc0',san1='#ff6a78',san2='#c01f36',san3='#6e1024',
+ cer1='#e6e4ee',cer2='#b3b0c4',cer3='#6d6a86',vio1='#d6a6ff',vio2='#9a55e8',cia1='#a8fff2',cia2='#3fd0c4',neg2='#2c2838',ros1='#ff9ad8')
+def arma(n,f):
+    i=lienzo(22,11); f(i); contorno(i); guardar(i,'arma_'+n+'.png')
+arma('revolver',lambda i:(rect(i,3,4,3,5,'mad2'),rect(i,5,3,5,4,'acero3'),rect(i,6,4,3,2,'acero1'),rect(i,10,3,7,2,'acero1'),rect(i,10,3,7,1,'acero2'),rect(i,7,7,2,1,'acero3')))
+arma('escopeta',lambda i:(rect(i,1,5,5,3,'mad2'),rect(i,1,5,4,1,'mad3'),rect(i,6,4,4,3,'acero3'),rect(i,10,3,10,2,'acero1'),rect(i,10,3,10,1,'acero2'),rect(i,11,5,5,2,'mad2')))
+arma('metralleta',lambda i:(rect(i,2,4,10,3,'acero3'),rect(i,3,4,8,1,'acero1'),rect(i,4,7,2,3,'mad2'),rect(i,8,7,2,3,'acero1'),rect(i,12,4,6,1,'acero1'),rect(i,1,4,1,3,'acero3')))
+arma('rifle',lambda i:(rect(i,1,5,6,2,'mad2'),rect(i,1,6,3,2,'mad2'),rect(i,7,4,5,2,'mad3'),rect(i,7,3,14,1,'acero2'),rect(i,12,4,8,1,'acero3'),rect(i,8,1,5,2,'neg2'),px(i,'hie2',(12,1))))
+arma('bengalas',lambda i:(rect(i,3,5,3,4,'mad1'),rect(i,5,3,9,4,'fue2'),rect(i,5,3,9,1,'fue1'),rect(i,14,2,2,6,'fue3'),px(i,'blanco',(8,5),(10,5))))
+arma('machete',lambda i:(rect(i,1,5,5,2,'mad2'),rect(i,6,4,11,3,'acero1'),rect(i,6,4,13,1,'acero2'),rect(i,14,5,4,1,'acero1'),px(i,'tej1',(9,6),(13,5))))
+def espada(a,b,d,gema):
+    def f(i):
+        rect(i,1,5,4,1,'neg2'); rect(i,5,3,1,5,d); px(i,gema,(5,5),(0,5)); rect(i,6,4,13,3,b); rect(i,6,5,14,1,a); px(i,d,(8,4),(12,6),(16,4))
+    return f
+arma('brasas',espada('fue1','fue2','fue3','fue1')); arma('escarcha',espada('hie1','hie2','hie3','hie1')); arma('trueno',espada('tru1','tru2','tru3','tru1'))
+arma('carmesi',lambda i:(rect(i,1,6,5,1,'neg2'),rect(i,6,4,1,4,'san3'),rect(i,7,5,9,2,'san2'),rect(i,7,5,8,1,'san1'),rect(i,14,3,5,2,'san2'),rect(i,15,3,5,1,'san1')))
+arma('cometa',lambda i:(rect(i,3,5,3,4,'cer3'),rect(i,4,2,8,4,'cer1'),rect(i,4,5,8,1,'cer2'),rect(i,6,3,4,2,'vio2'),px(i,'vio1',(6,3),(7,3)),rect(i,12,3,3,2,'cer2'),rect(i,15,1,1,6,'cer1'),rect(i,17,2,1,4,'cer1'),px(i,'vio1',(16,4),(18,4),(19,4)),rect(i,3,1,2,2,'cia2')))
+arma('aurora',lambda i:(rect(i,4,6,2,4,'cer3'),rect(i,1,3,17,3,'cer1'),rect(i,1,5,17,1,'cer2'),rect(i,5,3,2,1,'cia1'),rect(i,8,3,2,1,'vio1'),rect(i,11,3,2,1,'ros1'),rect(i,10,6,2,2,'cer3'),rect(i,18,3,2,3,'cia2'),px(i,'cia1',(19,4))))
+arma('singularidad',lambda i:(rect(i,2,3,6,6,'neg2'),rect(i,3,4,4,1,'cer3'),rect(i,8,2,8,8,'cer3'),rect(i,9,3,6,6,'negro'),px(i,'vio2',(10,4),(13,4),(10,7),(13,7)),rect(i,11,5,2,2,'vio1'),rect(i,16,3,3,1,'cer1'),rect(i,16,8,3,1,'cer1')))
+
+# ---------- escondites: cerrado y abierto
+def caja(v):
+    def f(i):
+        rect(i,2,5,12,9,'mad3'); rect(i,2,9,12,1,'mad1'); rect(i,2,5,1,9,'mad2'); rect(i,13,5,1,9,'mad2')
+        if v: rect(i,3,5,10,3,'negro'); rect(i,1,3,9,2,'mad2')
+        else: rect(i,2,5,12,1,'mad2'); [px(i,'mad1',(4+k,6+k//2)) for k in range(8)]
+    return f
+par('escondite_caja.png',16,16,caja(0),caja(1))
+def maleta(v):
+    def f(i):
+        rect(i,2,7,12,7,'azt1'); rect(i,2,7,12,1,'azt2'); rect(i,6,5,4,1,'gris1'); rect(i,6,5,1,2,'gris1'); rect(i,9,5,1,2,'gris1'); rect(i,4,7,1,7,'mad2'); rect(i,11,7,1,7,'mad2')
+        if v: rect(i,3,8,10,3,'negro'); rect(i,2,3,12,3,'azt3')
+    return f
+par('escondite_maleta.png',16,16,maleta(0),maleta(1))
+def baul(v):
+    def f(i):
+        rect(i,1,8,14,6,'mad2'); rect(i,1,8,14,1,'fue1'); rect(i,1,13,14,1,'mad1')
+        if v: rect(i,2,8,12,2,'negro'); rect(i,1,2,14,4,'mad1'); rect(i,1,5,14,1,'fue1')
+        else: rect(i,1,4,14,4,'mad3'); rect(i,2,3,12,1,'mad3'); rect(i,7,7,2,3,'fue1')
+    return f
+par('escondite_baul.png',16,16,baul(0),baul(1))
+def monticulo(v):
+    def f(i):
+        if v: rect(i,2,9,12,5,'tierra1'); rect(i,4,10,8,3,'negro'); rect(i,11,8,4,3,'tierra2')
+        else: rect(i,2,11,12,3,'tierra1'); rect(i,4,9,8,2,'tierra1'); rect(i,5,9,4,1,'tierra2'); px(i,'mad1',(6,11),(10,12)); px(i,'pasto2',(3,10),(12,10))
+    return f
+par('escondite_monticulo.png',16,16,monticulo(0),monticulo(1))
+def crater(v):
+    def f(i):
+        d=ImageDraw.Draw(i); d.ellipse((1,6,30,22),fill=c('tierra1')); d.ellipse((3,8,28,21),fill=c('mad0')); d.ellipse((6,10,25,20),fill=c('negro'))
+        if not v: d.ellipse((10,6,21,17),fill=c('cer3')); d.ellipse((11,7,18,13),fill=c('gris2')); px(i,'vio1',(13,9),(17,12),(14,14),(19,9)); px(i,'cia1',(16,8),(12,13))
+        px(i,'fue2',(4,12),(27,15),(8,20),(22,21))
+    return f
+par('escondite_crater.png',32,24,crater(0),crater(1))
+def carrito(v):
+    def f(i):
+        rect(i,3,14,18,7,'ver1'); rect(i,3,14,18,1,'ver2'); rect(i,1,3,22,3,'blanco'); [rect(i,1+k*6,3,3,3,'rojo') for k in range(4)]; rect(i,3,6,1,8,'gris2'); rect(i,20,6,1,8,'gris2')
+        for k,cl in enumerate(('san2','blanco','fue2')): rect(i,5+k*5,9,4,5,cl); rect(i,5+k*5,9,4,1,'hie1')
+        rect(i,5,20,4,3,'negro'); rect(i,15,20,4,3,'negro'); px(i,'gris3',(6,21),(16,21))
+    return f
+par('escondite_carrito.png',24,24,carrito(0),carrito(1))
+
+# ---------- vasos de agua fresca 12x12
+for n,(a,b) in dict(jamaica=('#b8203c','#e0506a'),horchata=('#e8dcc0','#fff6e0'),tamarindo=('#8a5228','#b87840'),limon=('#8fc850','#c6ec90'),tepache=('#e0962c','#f6c25a'),cafe=('#4a2c1c','#7a4c30')).items():
+    P.update(ag1=a,ag2=b); i=lienzo(12,12)
+    rect(i,3,3,6,7,'ag1'); rect(i,3,3,6,1,'ag2'); rect(i,4,4,1,5,'ag2'); rect(i,7,0,1,3,'blanco'); px(i,'blanco',(6,5)); contorno(i); guardar(i,'agua_'+n+'.png')
+
 # icono de la app
 i=lienzo(16,16); rect(i,0,0,16,16,'sombra'); z=Image.open(os.path.join(A,'caminante.png')).crop((0,0,16,16)); i.alpha_composite(z); 
 g=lienzo(24,24); rect(g,0,0,24,24,'sombra'); rect(g,0,17,24,7,'pasto3'); f=Image.open(os.path.join(A,'fogata.png')).crop((0,0,16,16)); g.alpha_composite(f,(4,7))

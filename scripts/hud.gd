@@ -23,6 +23,7 @@ var _construir := BotonTactil.crear(Vector2(32, 32))
 var _pausa := BotonTactil.crear(Vector2(24, 24), false)
 var _mapa := BotonTactil.crear(Vector2(24, 24), false)
 var _comer := BotonTactil.crear(Vector2(28, 30), false)
+var _ranuras: Array[BotonTactil] = [] ## Bate y las dos armas encontradas
 var _barra := Control.new()
 var _barras := Control.new()
 var _reloj := Control.new()
@@ -98,6 +99,12 @@ func _crear() -> void:
 	for b in [_atacar, _interactuar, _construir, _pausa, _mapa, _comer]:
 		_raiz.add_child(b)
 
+	for i in 3:
+		var b := BotonTactil.crear(Vector2(28, 30), false)
+		b.pulsado.connect(elegir_arma.bind(i))
+		_raiz.add_child(b)
+		_ranuras.append(b)
+	_atacar.draw.connect(_dibujar_carga)
 	_raiz.add_child(_barra)
 	_barra.hide()
 	_piezas_orden = mundo.piezas.values()
@@ -128,7 +135,10 @@ func _acomodar() -> void:
 	_atacar.position = Vector2(v.x - _margen - 44, v.y - 46)
 	_interactuar.position = Vector2(v.x - _margen - 82, v.y - 36)
 	_construir.position = Vector2(v.x - _margen - 38, v.y - 84)
-	_comer.position = Vector2(floorf(v.x / 2.0) - 14, v.y - 33)
+	var x0 := floorf(v.x / 2.0) - 58
+	for i in 3:
+		_ranuras[i].position = Vector2(x0 + i * 29, v.y - 33)
+	_comer.position = Vector2(x0 + 87, v.y - 33)
 	_barra.position = Vector2(maxf(floorf((v.x - 180.0) / 2.0), _margen + 80.0), v.y - 35)
 	_aviso.position = Vector2(0, 36)
 	_aviso.size = Vector2(v.x, 20)
@@ -164,6 +174,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		mundo.jugador.comer()
 	elif event.is_action_pressed("pausa"):
 		abrir_pausa()
+	elif event is InputEventKey and event.pressed and event.physical_keycode in [KEY_1, KEY_2, KEY_3]:
+		elegir_arma(event.physical_keycode - KEY_1)
 
 
 ## Pone o quita la pieza en la casilla tocada. Arrastrar el dedo coloca varias.
@@ -187,7 +199,7 @@ func alternar_construccion() -> void:
 	construyendo = not construyendo
 	_dedo_obra = -1
 	_barra.visible = construyendo
-	for b in [_atacar, _interactuar, _comer]:
+	for b: BotonTactil in [_atacar, _interactuar, _comer] + _ranuras:
 		b.visible = not construyendo
 		b.soltar()
 	mundo.jugador.quiere_atacar = false
@@ -221,17 +233,22 @@ func _process(delta: float) -> void:
 	j.mover = _joystick.valor
 	_barras.queue_redraw()
 	_reloj.queue_redraw()
-	if Red.activa:
-		_companeros.queue_redraw()
+	_companeros.queue_redraw()
 	_actualizar_estado()
 	_pausa_revision -= delta
 	if _pausa_revision > 0.0:
 		return
 	_pausa_revision = 0.1
 	var o := mundo.objetivo()
-	var nombres := { "levantar": "vida", "recolectar": "mano", "reparar": "reparar", "banco": "martillo" }
+	var nombres := { "levantar": "vida", "abrir": "mano", "tomar": "mano", "comprar": "mano", "recolectar": "mano", "reparar": "reparar", "banco": "martillo" }
 	var nombre: String = "mano" if o.is_empty() else nombres[o[0]]
-	_interactuar.poner(_icono_fijo(nombre), "", Interfaz.CLARO, o.is_empty())
+	var dibujo: Texture2D = _icono_fijo(nombre)
+	if not o.is_empty() and o[0] == "tomar":
+		dibujo = o[1].arma().textura
+	elif not o.is_empty() and o[0] == "comprar":
+		dibujo = o[1].agua().textura
+	_interactuar.poner(dibujo, "", Interfaz.CLARO, o.is_empty())
+	_actualizar_ranuras()
 	_revisar_pista()
 	if construyendo:
 		_actualizar_inventario()
@@ -242,6 +259,62 @@ func _icono_fijo(nombre: String) -> AtlasTexture:
 	if not _iconos.has(nombre):
 		_iconos[nombre] = Interfaz.icono(nombre)
 	return _iconos[nombre]
+
+
+func elegir_arma(i: int) -> void:
+	if i <= mundo.jugador.armas.size():
+		Sonido.tocar("boton")
+		Canal.pedir("arma", [i])
+
+
+## Las armas cambiaron: avisa si llegó una nueva.
+func cambio_equipo(antes: Array) -> void:
+	if _aviso == null:
+		return
+	_actualizar_ranuras()
+	var j := mundo.jugador
+	for x in j.armas:
+		if antes.count(x.id) < j.armas.filter(func(y: Dictionary) -> bool: return y.id == x.id).size():
+			var a: DatosArma = mundo.armas[x.id]
+			aviso(a.nombre, a.descripcion)
+			return
+
+
+func _actualizar_ranuras() -> void:
+	var j := mundo.jugador
+	for i in 3:
+		var b := _ranuras[i]
+		var dibujo: Texture2D = null
+		var barra := -1.0
+		if i == 0:
+			dibujo = mundo.armas["bate_clavos" if mundo.mejoras.has("bate_clavos") else "bate"].textura
+		elif i <= j.armas.size():
+			var a: DatosArma = mundo.armas[j.armas[i - 1].id]
+			dibujo = a.textura
+			barra = clampf(float(j.armas[i - 1].usos) / a.usos, 0.0, 1.0)
+		if b.icono != dibujo or b.barra != barra or b.elegido != (i == j.activa):
+			b.icono = dibujo
+			b.barra = barra
+			b.elegido = i == j.activa
+			b.queue_redraw()
+	var actual: Texture2D = _icono_fijo("golpe") if j.activa == 0 else j.arma_actual().textura
+	if _atacar.icono != actual:
+		_atacar.icono = actual
+		_atacar.escala_icono = 2 if j.activa == 0 else 1
+	_atacar.queue_redraw()
+
+
+## Puntos sobre el botón: golpes que faltan para la habilidad de la espada.
+func _dibujar_carga() -> void:
+	var j := mundo.jugador
+	if j.activa == 0 or j.activa > j.armas.size():
+		return
+	var cada := j.arma_actual().golpes_especial
+	for i in cada:
+		var lleno: bool = i < int(j.armas[j.activa - 1].get("carga", 0))
+		var p := Vector2(20 - cada * 3 + i * 6, 30)
+		_atacar.draw_rect(Rect2(p - Vector2(1, 1), Vector2(6, 6)), Interfaz.OSCURO)
+		_atacar.draw_rect(Rect2(p, Vector2(4, 4)), j.arma_actual().color if lleno else Color("4a4a5a"))
 
 
 func _actualizar_inventario() -> void:
@@ -303,7 +376,7 @@ func _dibujar_costos(capa: Control) -> void:
 
 func _dibujar_barras() -> void:
 	var j := mundo.jugador
-	var datos := [["vida", j.vida / j.vida_maxima, Color("b3202a")], ["hambre", j.hambre / 100.0, Color("c08040")]]
+	var datos := [["vida", j.vida / j.tope_vida(), Color("b3202a")], ["hambre", j.hambre / 100.0, Color("c08040")]]
 	for i in 2:
 		var y := i * 13
 		var p: float = datos[i][1]
@@ -312,6 +385,8 @@ func _dibujar_barras() -> void:
 		_barras.draw_rect(Rect2(15, y + 4, 50, 5), Interfaz.FONDO)
 		var parpadea := p < 0.25 and fmod(Time.get_ticks_msec() / 250.0, 2.0) < 1.0
 		_barras.draw_rect(Rect2(15, y + 4, ceilf(50 * p), 5), Color.WHITE if parpadea else datos[i][2])
+	for i in j.aguas.size():
+		_barras.draw_texture(mundo.aguas[j.aguas[i]].textura, Vector2(i * 13, 69))
 	if j.con_frio:
 		var f := _aviso.get_theme_font("font")
 		_barras.draw_string_outline(f, Vector2(69, 22), "Frío", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, 2, Interfaz.OSCURO)
@@ -355,7 +430,7 @@ func _dibujar_companeros() -> void:
 		if j.muerto:
 			_companeros.draw_rect(Rect2(x + 29, y + 3, ceilf(30.0 * j.desangre / j.segundos_caido), 2), Interfaz.NARANJA)
 		else:
-			_companeros.draw_rect(Rect2(x + 29, y + 3, ceilf(30.0 * j.vida / 100.0), 2), Color("b3202a"))
+			_companeros.draw_rect(Rect2(x + 29, y + 3, ceilf(30.0 * clampf(j.vida / j.tope_vida(), 0.0, 1.0)), 2), Color("b3202a"))
 		y += 17
 		_en_la_orilla(j.position, Interfaz.ROJO if j.estado == Jugador.Estado.CAIDO else c)
 
@@ -369,6 +444,8 @@ func _en_la_orilla(punto: Vector2, color: Color, icono: Texture2D = null) -> voi
 	var d := v / 2.0 - Vector2(16, 16)
 	var dir := p - v / 2.0
 	var borde := v / 2.0 + dir * minf(d.x / maxf(absf(dir.x), 0.01), d.y / maxf(absf(dir.y), 0.01))
+	if borde.y < 40.0:
+		borde.y = 40.0 # Debajo del reloj
 	var a := dir.normalized()
 	var lado := a.orthogonal() * 4.0
 	_companeros.draw_colored_polygon(PackedVector2Array([borde + a * 10.0, borde + a * 2.0 + lado, borde + a * 2.0 - lado]), color)
@@ -383,9 +460,9 @@ func _actualizar_estado() -> void:
 		texto = "Esperando a %s..." % Red.nombre_de(1)
 	elif not mundo.sincronizado:
 		texto = "Entrando a la partida..."
-	elif Red.activa and j.estado == Jugador.Estado.CAIDO:
+	elif (Red.activa or j.renace > 0.0) and j.estado == Jugador.Estado.CAIDO:
 		if j.rescate > 0.5:
-			texto = "Te están levantando..."
+			texto = "Te estás levantando..."
 		else:
 			texto = "Estás en el suelo. Que alguien te levante\n%d" % ceili(j.desangre)
 	elif j.estado == Jugador.Estado.FUERA:
@@ -416,14 +493,14 @@ func aviso(texto: String, detalle := "") -> void:
 	_aviso.text = texto
 	_aviso.modulate.a = 1.0
 	_aviso_tween = create_tween()
-	_aviso_tween.tween_interval(3.5 if detalle.begins_with("Vienen") else 2.0)
+	_aviso_tween.tween_interval(3.5 if detalle.length() > 14 else 2.0)
 	_aviso_tween.tween_property(_aviso, "modulate:a", 0.0, 0.6)
 
 
 ## Pistas del primer día: cada una se quita al cumplirla.
 func _revisar_pista() -> void:
 	var j := mundo.jugador
-	if mundo.ciclo.fase != Ciclo.Fase.DIA or mundo.ciclo.numero > 1 or _paso_pista > 4:
+	if mundo.ciclo.fase != Ciclo.Fase.DIA or mundo.ciclo.numero > 1 or _paso_pista > 5:
 		_pista.text = ""
 		return
 	match _paso_pista:
@@ -442,6 +519,9 @@ func _revisar_pista() -> void:
 		4:
 			_pista.text = "Busca chatarra en autos para el banco y las trampas"
 			if mundo.hay_banco(): _paso_pista = 5
+		5:
+			_pista.text = "Busca cajas que destellan: esconden armas"
+			if not j.armas.is_empty(): _paso_pista = 6
 
 
 # --- Ventanas ---------------------------------------------------------------------
@@ -554,6 +634,9 @@ func _dibujar_mapa(hoja: Control) -> void:
 		var nombre: String = z.nombre if visto else "?"
 		hoja.draw_string_outline(f, p.floor(), nombre, HORIZONTAL_ALIGNMENT_CENTER, 100, 8, 2, Interfaz.OSCURO)
 		hoja.draw_string(f, p.floor(), nombre, HORIZONTAL_ALIGNMENT_CENTER, 100, 8, (Interfaz.CLARO if z.peligro < 3 else Interfaz.NARANJA) if visto else Color("9aa0a8"))
+	for h: Hallazgo in mundo.hallazgos.lista.values():
+		if h.marca:
+			hoja.draw_texture(_icono_fijo("meteoro" if h.tipo == "crater" else "estrella"), (o + h.position / 8.0 - Vector2(6, 6)).floor())
 	for i in mundo.accesos:
 		hoja.draw_texture(_icono_fijo("calavera"), (o + Vector2(mundo.mapa.accesos[i].celda) * 2.0 - Vector2(6, 6)).floor())
 	for j: Jugador in mundo.jugadores.values():

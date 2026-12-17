@@ -1,0 +1,12 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/datos/datos_agua.gd" id="1"]
+[ext_resource type="Texture2D" path="res://arte/agua_jamaica.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+textura = ExtResource("2")
+id = "jamaica"
+nombre = "Agua de jamaica"
+descripcion = "60 más de vida"
+color = Color(0.878, 0.314, 0.416, 1)
