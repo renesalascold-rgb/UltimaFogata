@@ -1,0 +1,254 @@
+class_name Zombie extends CharacterBody2D
+## Zombie reutilizable: se activa y se apaga en lugar de crearse y borrarse.
+
+enum Estado { INACTIVO, VAGAR, PERSEGUIR, MURIENDO }
+
+const VISTA := 64.0 ## A qué distancia nota al jugador de día
+const VISTA_FOGATA := 150.0 ## La luz los atrae desde más lejos
+const ALCANCE := 13.0
+
+var mundo: Mundo
+var indice := 0 ## Su lugar en mundo.zombies; es el mismo en todos los aparatos
+var presa: Jugador ## A quién persigue
+var datos: DatosZombie
+var estado := Estado.INACTIVO
+var vida := 0
+var ruta: Array[Vector2i] = []
+var herido := false ## Se avisa una vez a los clientes
+var _pausa_ruta := 0.0
+var _pausa_ataque := 0.0
+var _anim := 0.0
+var _tiempo_ataque := 0.0
+var _empuje := Vector2.ZERO
+var _separacion := Vector2.ZERO
+var _dir := Vector2.DOWN
+var _destino := Vector2.ZERO
+var _pausa_vagar := 0.0
+var _atorado := 0.0
+
+var _red_pos := Vector2.ZERO
+
+@onready var sprite: Sprite2D = $Sprite
+
+
+func activar(tipo: DatosZombie, pos: Vector2, perseguir: bool) -> void:
+	datos = tipo
+	position = pos
+	vida = roundi(tipo.vida * (1.0 + mundo.ciclo.vida_extra * (mundo.ciclo.numero - 1)))
+	sprite.texture = tipo.textura
+	sprite.modulate = Color.WHITE
+	estado = Estado.PERSEGUIR if perseguir else Estado.VAGAR
+	ruta.clear()
+	_pausa_ruta = randf() * 0.4
+	_pausa_ataque = 0.5
+	_tiempo_ataque = 0.0
+	_empuje = Vector2.ZERO
+	_destino = pos
+	_anim = randf() * 4.0
+	presa = null
+	show()
+	set_physics_process(true)
+
+
+func apagar() -> void:
+	estado = Estado.INACTIVO
+	hide()
+	set_physics_process(false)
+	set_process(false)
+
+
+func vivo() -> bool:
+	return estado == Estado.VAGAR or estado == Estado.PERSEGUIR
+
+
+func recibir_dano(cantidad: int, empuje: Vector2) -> void:
+	if not vivo():
+		return
+	vida -= cantidad
+	_empuje = empuje
+	estado = Estado.PERSEGUIR
+	Canal.sangre(position)
+	if vida <= 0:
+		morir()
+		mundo.zombie_muerto()
+	else:
+		herido = true
+		_brillar()
+
+
+func _brillar() -> void:
+	sprite.modulate = Color(2.2, 1.6, 1.6)
+	create_tween().tween_property(sprite, "modulate", Color.WHITE, 0.15)
+
+
+## En los clientes: copia lo que manda el anfitrión.
+func seguir(tipo: DatosZombie, pos: Vector2, cuadro: int, volteado: bool, muriendo: bool, golpeado: bool) -> void:
+	if estado == Estado.INACTIVO or datos != tipo or position.distance_to(pos) > 60.0:
+		datos = tipo
+		sprite.texture = tipo.textura
+		sprite.modulate = Color.WHITE
+		position = pos
+		show()
+		set_process(true)
+	if muriendo and estado != Estado.MURIENDO:
+		_anim = 0.0
+	estado = Estado.MURIENDO if muriendo else Estado.PERSEGUIR
+	_red_pos = pos
+	sprite.frame = cuadro
+	sprite.flip_h = volteado
+	if golpeado:
+		_brillar()
+
+
+func _process(delta: float) -> void:
+	position = position.lerp(_red_pos, 1.0 - exp(-14.0 * delta))
+	if estado == Estado.MURIENDO:
+		_anim += delta
+		sprite.modulate.a = clampf(2.0 - _anim, 0.0, 1.0)
+
+
+func morir() -> void:
+	estado = Estado.MURIENDO
+	_anim = 0.0
+
+
+func _physics_process(delta: float) -> void:
+	if estado == Estado.MURIENDO:
+		_anim += delta
+		sprite.frame = _fila() * 11 + 7 + mini(int(_anim * 8.0), 3)
+		sprite.modulate.a = clampf(2.0 - _anim, 0.0, 1.0)
+		if _anim > 2.0:
+			apagar()
+		return
+
+	_pausa_ataque = maxf(_pausa_ataque - delta, 0.0)
+	_tiempo_ataque = maxf(_tiempo_ataque - delta, 0.0)
+	var querer := Vector2.ZERO
+	if _tiempo_ataque <= 0.0:
+		querer = _perseguir(delta) if estado == Estado.PERSEGUIR else _vagar(delta)
+
+	if (Engine.get_physics_frames() + get_index()) % 4 == 0:
+		_separacion = mundo.separacion(self)
+	var antes := position
+	velocity = querer + _empuje + (_separacion if querer != Vector2.ZERO else Vector2.ZERO)
+	_empuje = _empuje.move_toward(Vector2.ZERO, 500.0 * delta)
+	move_and_slide()
+
+	# Si quiere avanzar y no puede, busca otro camino.
+	if querer != Vector2.ZERO and position.distance_to(antes) < querer.length() * delta * 0.2:
+		_atorado += delta
+		if _atorado > 0.6:
+			_atorado = 0.0
+			_pausa_ruta = 0.0
+			_empuje = Vector2.from_angle(randf() * TAU) * 60.0
+	else:
+		_atorado = 0.0
+	_animar(delta, querer)
+
+
+func _vagar(delta: float) -> Vector2:
+	presa = mundo.presa_cercana(position)
+	if presa and position.distance_to(presa.position) < VISTA:
+		estado = Estado.PERSEGUIR
+		Canal.efecto("grunido", position)
+		return Vector2.ZERO
+	_pausa_vagar -= delta
+	if _pausa_vagar <= 0.0:
+		_pausa_vagar = randf_range(2.0, 5.0)
+		var fogata := mundo.fogata_cercana(position, VISTA_FOGATA)
+		if fogata:
+			_destino = fogata.position
+		else:
+			_destino = position + Vector2.from_angle(randf() * TAU) * randf_range(0.0, 40.0)
+	if position.distance_to(_destino) < 20.0 and mundo.fogata_cercana(position, 24.0):
+		return Vector2.ZERO
+	if position.distance_to(_destino) < 3.0:
+		return Vector2.ZERO
+	return position.direction_to(_destino) * datos.velocidad * 0.5
+
+
+func _perseguir(delta: float) -> Vector2:
+	if not is_instance_valid(presa) or presa.muerto:
+		presa = mundo.presa_cercana(position)
+		_pausa_ruta = 0.0
+	if presa == null:
+		estado = Estado.VAGAR
+		return Vector2.ZERO
+	var j := presa
+	var d := position.distance_to(j.position)
+	# De día, si el jugador se aleja bastante, lo pierden de vista.
+	if not mundo.es_noche() and d > VISTA * 2.5:
+		estado = Estado.VAGAR
+		return Vector2.ZERO
+	if d < ALCANCE:
+		_dir = position.direction_to(j.position)
+		if _pausa_ataque <= 0.0:
+			_golpear()
+			j.recibir_dano(datos.dano, _dir)
+		return Vector2.ZERO
+
+	_pausa_ruta -= delta
+	if _pausa_ruta <= 0.0:
+		_pausa_ruta = randf_range(0.6, 0.9)
+		presa = mundo.presa_cercana(position)
+		mundo.pedir_ruta(self)
+
+	if d < 20.0 and not mundo.estructura_bloquea(mundo.a_celda(j.position)):
+		return position.direction_to(j.position) * datos.velocidad
+	while not ruta.is_empty() and position.distance_to(Mundo.centro(ruta[0])) < 4.0:
+		ruta.pop_front()
+	if ruta.is_empty():
+		return Vector2.ZERO
+
+	var obstaculo := _obstaculo(ruta[0])
+	if obstaculo:
+		if position.distance_to(obstaculo.position) < 17.0:
+			_dir = position.direction_to(obstaculo.position)
+			if _pausa_ataque <= 0.0:
+				_golpear()
+				obstaculo.recibir_dano(datos.dano_estructura)
+			return Vector2.ZERO
+		return position.direction_to(obstaculo.position) * datos.velocidad
+	return position.direction_to(Mundo.centro(ruta[0])) * datos.velocidad
+
+
+## La pieza que estorba para llegar a la siguiente casilla, o null.
+func _obstaculo(sig: Vector2i) -> Estructura:
+	var e := mundo.estructura_bloquea(sig)
+	if e:
+		return e
+	var c := mundo.a_celda(position)
+	if c.x == sig.x or c.y == sig.y:
+		return null
+	# Paso en diagonal: revisa las dos esquinas.
+	var a := Vector2i(sig.x, c.y)
+	var b := Vector2i(c.x, sig.y)
+	var ea := mundo.estructura_bloquea(a)
+	var eb := mundo.estructura_bloquea(b)
+	if ea and eb:
+		return ea
+	if (ea and ruta[0] != b) or (eb and ruta[0] != a):
+		ruta.push_front(b if ea else a)
+	return null
+
+
+func _golpear() -> void:
+	_pausa_ataque = datos.pausa_ataque
+	_tiempo_ataque = 0.3
+
+
+func _fila() -> int:
+	if absf(_dir.x) > absf(_dir.y):
+		return 2
+	return 0 if _dir.y > 0.0 else 1
+
+
+func _animar(delta: float, querer: Vector2) -> void:
+	if querer.length() > 1.0:
+		_dir = _dir.lerp(querer.normalized(), 0.2)
+		_anim += delta * (3.0 + datos.velocidad * 0.1)
+	sprite.flip_h = _dir.x < 0.0 and _fila() == 2
+	if _tiempo_ataque > 0.0:
+		sprite.frame = _fila() * 11 + 4 + mini(int((0.3 - _tiempo_ataque) * 10.0), 2)
+	else:
+		sprite.frame = _fila() * 11 + int(_anim) % 4

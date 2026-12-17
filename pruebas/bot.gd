@@ -1,0 +1,165 @@
+extends Node
+## Un jugador automático sencillo, para medir la dificultad.
+## godot --headless --fixed-fps 60 res://pruebas/bot.tscn -- partidas=5
+
+var m: Mundo
+var base: Vector2i
+var camino: Array[Vector2i] = []
+var meta := Vector2i(-1, -1)
+var a: AStarGrid2D
+var _espera_obra := 0.0
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	Juego.sonido_activo = false
+	var n := 3
+	for x in OS.get_cmdline_user_args():
+		if x.begins_with("partidas="): n = int(x.trim_prefix("partidas="))
+	for i in n:
+		seed(100 + i)
+		Juego.cargar_partida = false
+		m = load("res://escenas/mundo.tscn").instantiate()
+		m.process_mode = Node.PROCESS_MODE_PAUSABLE
+		add_child(m)
+		m.hud.set_process(false)
+		base = Vector2i(25, 31)
+		print("Partida %d" % (i + 1))
+		await jugar()
+		get_tree().paused = false
+		m.queue_free()
+		await get_tree().process_frame
+	Juego.borrar_partida(); Juego.record = 0; Juego.sonido_activo = true; Juego.guardar_ajustes()
+	get_tree().quit()
+
+
+func cuenta(id: String) -> int:
+	var n := 0
+	for e: Estructura in m.estructuras.values():
+		if e.datos.id == id: n += 1
+	return n
+
+
+func jugar() -> void:
+	var j := m.jugador
+	a = AStarGrid2D.new()
+	a.region = Rect2i(Vector2i.ZERO, m.tamano)
+	a.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_NEVER
+	a.update()
+	for y in m.tamano.y:
+		for x in m.tamano.x:
+			var c := Vector2i(x, y)
+			if m.rutas["caminante"].is_point_solid(c): a.set_point_solid(c)
+	var ultima := -1
+	while true:
+		await get_tree().physics_frame
+		if j.muerto:
+			print("  murió en la noche/día %d, fase %d, hambre %d" % [m.ciclo.numero, m.ciclo.fase, j.hambre])
+			return
+		if m.ciclo.fase != ultima:
+			ultima = m.ciclo.fase
+			if ultima == Ciclo.Fase.NOCHE:
+				print("  noche %d: vida %d hambre %d inv %s muros %d trampas %d" % [m.ciclo.numero, j.vida, j.hambre, m.inventario, cuenta("muro"), cuenta("trampa")])
+			if ultima == Ciclo.Fase.AMANECER:
+				print("    superada: vida %d, eliminados %d, perdidas %d" % [j.vida, m.muertos_noche, m.piezas_perdidas])
+				if m.ciclo.numero >= 15:
+					print("  llegó a 15 noches"); return
+				m.hud.cerrar_ventana()
+				m.ciclo.avanzar()
+		pensar(j)
+
+
+func pensar(j: Jugador) -> void:
+	j.quiere_interactuar = false
+	j.quiere_atacar = false
+	if j.hambre < 55.0 or (j.vida < 60.0 and j._curacion <= 0.0 and j.hambre < 95.0):
+		if m.inventario.comida > 0: j.comer()
+	for z in m.zombies:
+		if z.vivo() and z.position.distance_to(j.position) < 26.0:
+			j.quiere_atacar = true
+	for r in ["bate_clavos", "mochila"]:
+		if m.hay_banco() and m.jugador.position.distance_to(Mundo.centro(base)) < 40.0: m.fabricar(m.recetas[r])
+	var cerca := m.a_celda(j.position) == base
+	if m.ciclo.fase != Ciclo.Fase.DIA or (m.ciclo.avance() > 0.85):
+		ir(j, base)
+		if cerca and not j.quiere_atacar:
+			construir_base(j)
+			var o := m.objetivo()
+			if not o.is_empty() and o[0] == "reparar": j.quiere_interactuar = true
+		return
+	if j.quiere_atacar:
+		j.mover = Vector2.ZERO
+		return
+	if faltante() != null and m.tiene(faltante()[0].costo):
+		ir(j, base)
+		if cerca: construir_base(j)
+		return
+	# Recolectar lo que más falta.
+	var rec := "madera"
+	if m.inventario.comida < 4: rec = "comida"
+	elif m.inventario.madera >= 20 or (m.estructuras.size() > 12 and m.inventario.chatarra < 8 and m.inventario.madera > 6): rec = "chatarra"
+	if m.inventario[rec] >= m.capacidad(): rec = "madera" if m.inventario.madera < m.capacidad() else "comida"
+	var mejor: PuntoRecurso = null
+	var d := 1e9
+	for r: PuntoRecurso in m.recursos.values():
+		if r.datos.recurso == rec and r.queda > 0 and r.position.distance_to(j.position) < d:
+			d = r.position.distance_to(j.position); mejor = r
+	if mejor == null:
+		ir(j, base); return
+	var o2 := m.objetivo()
+	if not o2.is_empty() and o2[0] == "recolectar" and o2[1].datos.recurso == rec and m.inventario[rec] < m.capacidad():
+		j.mover = Vector2.ZERO
+		j.quiere_interactuar = true
+	else:
+		ir(j, mejor.celda)
+
+
+func plan() -> Array:
+	var l := [[m.piezas["fogata"], base + Vector2i(1, 1)]]
+	for y in range(-2, 3):
+		for x in range(-2, 3):
+			if maxi(absi(x), absi(y)) == 2:
+				l.append([m.piezas["puerta" if x == 0 and y == 2 else "muro"], base + Vector2i(x, y)])
+	l.insert(9, [m.piezas["banco"], base + Vector2i(-1, -1)])
+	for p in [Vector2i(0, 3), Vector2i(-3, 0), Vector2i(3, 0), Vector2i(0, -3), Vector2i(-1, 3), Vector2i(1, 3)]:
+		l.append([m.piezas["trampa"], base + p])
+	return l
+
+
+func faltante() -> Variant:
+	for p in plan():
+		if not m.estructuras.has(p[1]): return p
+	return null
+
+
+func construir_base(j: Jugador) -> void:
+	_espera_obra -= 1.0 / 60.0
+	if _espera_obra > 0.0:
+		return
+	for p in plan():
+		if not m.estructuras.has(p[1]) and m.construir(p[0], p[1]):
+			if m.es_noche():
+				_espera_obra = 1.0 # Una persona no repone piezas al instante
+				return
+
+
+func ir(j: Jugador, c: Vector2i) -> void:
+	for e: Estructura in m.estructuras.values():
+		a.set_point_solid(e.celda, e.datos.bloquea and not e.datos.es_puerta)
+	var yo := m.a_celda(j.position)
+	if yo == c:
+		var d := Mundo.centro(c) - j.position
+		j.mover = d / 8.0 if d.length() > 2.0 else Vector2.ZERO
+		return
+	var solido := a.is_point_solid(c)
+	var cam := a.get_id_path(yo, c, true)
+	if cam.size() < 2:
+		j.mover = j.position.direction_to(Mundo.centro(c))
+		return
+	var alinear := Mundo.centro(yo) - j.position
+	var s := Mundo.centro(cam[1])
+	var paso := j.position.direction_to(s)
+	# Centrarse en la casilla antes de doblar.
+	var eje := Vector2(cam[1] - yo)
+	var fuera := alinear - alinear.project(eje)
+	j.mover = (paso + fuera * 0.3).normalized() if fuera.length() > 2.0 else paso
