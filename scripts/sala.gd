@@ -96,17 +96,21 @@ func _ver_inicio() -> void:
 	var v := _limpiar()
 	var m := Interfaz.margen(self) + 6.0
 	_texto("Jugar en grupo", Vector2(0, 5), v.x, 16, Interfaz.AMARILLO, true)
-	_texto("Tu nombre", Vector2(m, 32), 110)
-	_nombre = _campo(Juego.nombre, "Nombre", Vector2(m, 43), 112, 12)
-	_boton("Crear sala", Vector2(m, 70), Vector2(112, 24), _crear)
-	_texto("Escribe su código o IP", Vector2(m, 101), 130)
-	_ip = _campo("", "ABC-DEFG", Vector2(m, 112), 74, 15)
-	_boton("Entrar", Vector2(m + 77, 110), Vector2(35, 24), func() -> void: _entrar(_ip.text))
+	_texto("Tu nombre", Vector2(m, 28), 110)
+	_nombre = _campo(Juego.nombre, "Nombre", Vector2(m, 38), 112, 12)
+	_boton("Crear por internet", Vector2(m, 62), Vector2(112, 23), _crear_internet)
+	_boton("Crear en tu Wi-Fi", Vector2(m, 88), Vector2(112, 23), _crear)
+	_texto("¿Te pasaron un código o IP?", Vector2(m, 115), 130)
+	_ip = _campo("", "Código", Vector2(m, 125), 74, 15)
+	_boton("Entrar", Vector2(m + 77, 124), Vector2(35, 22), func() -> void: _entrar(_ip.text))
 	_boton("Volver", Vector2(m, v.y - 28), Vector2(60, 22), func() -> void:
 		_guardar_nombre()
 		Juego.ir_al_menu())
+	# Por si la dirección quedó mal escrita.
+	if Red.SERVIDOR == "" and Juego.servidor != "":
+		_boton("Servidor", Vector2(v.x - m - 52, v.y - 28), Vector2(52, 22), _pedir_servidor.bind(_ver_inicio))
 	if _mensaje != "":
-		_texto(_mensaje, Vector2(m + 68, v.y - 22), v.x - m * 2 - 68, 8, Interfaz.NARANJA)
+		_texto(_mensaje, Vector2(m + 68, v.y - 22), v.x - m * 2 - 124, 8, Interfaz.NARANJA)
 		_mensaje = ""
 	_lista = Control.new()
 	_lista.position = Vector2(m + 132, 32)
@@ -153,13 +157,51 @@ func _crear() -> void:
 		_ver_inicio()
 
 
+func _crear_internet() -> void:
+	_guardar_nombre()
+	if Red.servidor() == "":
+		_pedir_servidor(_crear_internet)
+		return
+	_esperando = true
+	Red.crear_sala_internet()
+	_aviso_grande("Abriendo la sala...")
+
+
+func _aviso_grande(t: String) -> void:
+	var v := _limpiar()
+	_texto(t, Vector2(0, v.y / 2 - 10), v.x, 16, Interfaz.CLARO, true)
+
+
+## Solo mientras el juego no traiga la dirección ya puesta (Red.SERVIDOR).
+func _pedir_servidor(despues: Callable) -> void:
+	_esperando = true # Para que no se vuelva a dibujar el inicio con el teclado abierto
+	var v := _limpiar()
+	var x := floorf(v.x / 2.0 - 120.0)
+	_texto("Tu servidor", Vector2(0, 12), v.x, 16, Interfaz.AMARILLO, true)
+	_texto("Escribe la dirección que te dio Cloudflare. Solo una vez.", Vector2(0, 38), v.x, 8, Interfaz.CLARO, true)
+	var campo := _campo(Juego.servidor, "ultima-fogata.tucuenta.workers.dev", Vector2(x, 54), 240, 120)
+	campo.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_URL
+	_boton("Volver", Vector2(x, 82), Vector2(117, 24), _ver_inicio)
+	_boton("Guardar", Vector2(x + 123, 82), Vector2(117, 24), func() -> void:
+		if Red.normalizar_servidor(campo.text) == "":
+			Sonido.tocar("error")
+			campo.text = ""
+			campo.placeholder_text = "Esa dirección no es válida"
+			return
+		Juego.servidor = campo.text.strip_edges()
+		Juego.guardar_ajustes()
+		despues.call())
+
+
 func _entrar(ip: String) -> void:
 	_guardar_nombre()
+	if Red.es_codigo(ip) and Red.servidor() == "":
+		_pedir_servidor(_entrar.bind(ip))
+		return
 	_esperando = true
 	Red.unirse(ip)
 	if Red.activa:
-		var v := _limpiar()
-		_texto("Conectando...", Vector2(0, v.y / 2 - 10), v.x, 16, Interfaz.CLARO, true)
+		_aviso_grande("Conectando...")
 
 
 # --- Sala: esperar a los demás ------------------------------------------------------
@@ -171,7 +213,9 @@ func _ver_sala() -> void:
 	var v := _limpiar()
 	var soy := Red.soy_anfitrion()
 	_texto("Sala de %s" % Red.nombre_de(1), Vector2(0, 5), v.x, 16, Interfaz.AMARILLO, true)
-	if soy:
+	if soy and Red.por_internet:
+		_texto("Pásales el código para que entren. También pueden llegar con la partida empezada", Vector2(0, 27), v.x, 8, Interfaz.CLARO, true)
+	elif soy:
 		var ips := Red.mis_ips()
 		if Red.ip_vpn() != "":
 			ips.append(Red.ip_vpn() + " (VPN)")
@@ -205,8 +249,15 @@ func _ver_sala() -> void:
 		_texto("Espera a que %s empiece" % Red.nombre_de(1), Vector2(0, 120), v.x, 8, Interfaz.CLARO, true)
 		_boton("Salir", Vector2(floorf(v.x / 2) - 40, y), Vector2(80, 26), _cerrar)
 		return
-	if Red.codigo != "":
+	if Red.por_internet:
+		_texto("Código: %s" % Red.codigo, Vector2(x, 118), 190, 16, Interfaz.AMARILLO, true)
+		_boton("Copiar código", Vector2(x + 200, 116), Vector2(96, 22), func() -> void:
+			DisplayServer.clipboard_set(Red.codigo)
+			_texto("Copiado", Vector2(x + 200, 138), 96, 8, Interfaz.CLARO, true))
+	elif Red.codigo != "":
 		_texto("Código para entrar por internet: %s" % Red.codigo, Vector2(0, 120), v.x, 8, Interfaz.AMARILLO, true)
+	elif Red.servidor() != "":
+		_texto("Pueden entrar también con la partida empezada", Vector2(0, 120), v.x, 8, Interfaz.CLARO, true)
 	elif Red.aviso_internet != "":
 		_texto(Red.aviso_internet, Vector2(0, 120), v.x, 8, Interfaz.NARANJA, true)
 	else:

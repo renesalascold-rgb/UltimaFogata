@@ -66,7 +66,7 @@ func atacar(j: Jugador, dir: Vector2) -> void:
 
 func _golpe(j: Jugador, arma: DatosArma, dir: Vector2) -> bool:
 	# Un poco más de alcance para los clientes: ven a los zombies con algo de retraso.
-	var alcance := arma.alcance + (0.0 if j.es_local else 5.0)
+	var alcance := arma.alcance + (0.0 if j.es_local else Red.holgura())
 	var tocados: Array[Zombie] = []
 	for z in _cerca(j.position, alcance):
 		if absf(dir.angle_to(j.position.direction_to(z.position))) < 1.2:
@@ -129,7 +129,7 @@ func _balas(j: Jugador, arma: DatosArma, dir: Vector2) -> void:
 		var giro := deg_to_rad(arma.dispersion) * (randf() - 0.5 if arma.perdigones == 1 else (i + 0.5) / arma.perdigones - 0.5)
 		var d := dir.rotated(giro)
 		var fin := tope_de_linea(j.position, j.position + d * arma.alcance)
-		var tocados := _en_linea(j.position, fin, ANCHO_BALA + (0.0 if j.es_local else 3.0))
+		var tocados := _en_linea(j.position, fin, ANCHO_BALA + (0.0 if j.es_local else Red.holgura() - 2.0))
 		for k in mini(arma.atraviesa, tocados.size()):
 			_herir(tocados[k], arma.dano, d * arma.empuje, arma.efecto)
 			if k == arma.atraviesa - 1:

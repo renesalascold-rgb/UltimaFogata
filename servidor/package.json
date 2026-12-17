@@ -1,0 +1,19 @@
+{
+  "name": "ultima-fogata-servidor",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Servidor intermediario de Última Fogata: salas con código para jugar por internet",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "prueba": "node pruebas/prueba.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  },
+  "cloudflare": {
+    "label": "Servidor de Última Fogata",
+    "products": ["Workers", "Durable Objects"]
+  }
+}

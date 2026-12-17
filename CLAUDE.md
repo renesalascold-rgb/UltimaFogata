@@ -16,7 +16,10 @@ Para ahorrar: leer solo los archivos de la tarea, no todo el proyecto. No abrir 
   `adios_mascota.gd` es la despedida.
 - `scripts/vehiculos.gd`: reparto, subir y bajar, atropellos, gasolina y pistas del camión; `vehiculo.gd` es cada uno.
 - `scripts/caza.gd`: cuenta de zombies por jugador y ataque aéreo.
-- `scripts/red.gd` (autoload): salas, conexión, búsqueda LAN, códigos de sala y UPnP. `scripts/canal.gd` (autoload): todos los RPC.
+- `scripts/red.gd` (autoload): salas, conexión, búsqueda LAN, códigos de sala y UPnP. `Red.SERVIDOR`: dirección del intermediario.
+- `scripts/enlace.gd`: conexión por el servidor intermediario (hace lo mismo que ENet para el resto del juego).
+  `servidor/`: ese servidor, en JavaScript para Cloudflare Workers. Formato de los mensajes al inicio de `src/index.js`.
+- `scripts/canal.gd` (autoload): todos los RPC.
 - `scripts/juego.gd` (autoload): guardado, récords, ajustes, cambio de escena.
 - `datos/**/*.tres`: números del juego. `datos/mapa.txt`: mapa; lo lee `scripts/mapa.gd`
   y lo arma `herramientas/generar_mapa.py`. `scripts/techo.gd`: techos que se abren al entrar.
@@ -48,13 +51,14 @@ Para ahorrar: leer solo los archivos de la tarea, no todo el proyecto. No abrir 
     godot --headless --import .
     godot --headless res://pruebas/prueba.tscn
     bash pruebas/lan.sh
+    VIA=servidor bash pruebas/lan.sh   # si cambia la red; antes, npm install en servidor/
     xvfb-run -a godot --rendering-driver opengl3 res://pruebas/fotos.tscn -- fotos=/tmp   # retratos del mapa y zonas
 Todo debe terminar en `Fallos: 0`.
 
 ## Estado
 Etapa 1 completa, más LAN cooperativo (2 a 4) mapa grande por zonas, 13 armas que se rompen,
 escondites, meteoritos y aguas frescas (perks), cuatro dificultades, siete mascotas, hordas de hasta 140, vehículos, 7 tipos de zombie, 3 titanes,
-ataque aéreo, minimapa y sala por internet con UPnP (sin probar en un módem real). Noches que aguanta
+ataque aéreo, minimapa y salas por internet con código (falta publicar el servidor y poner su dirección). Noches que aguanta
 `pruebas/bot.tscn` (4 partidas, tope 15): Fácil 11 a 15+, Media 5 a 8, Difícil 3 a 6, Apocalipsis 2 a 4 (no usa vehículos, mascotas ni caza).
 Sigue la etapa 2: cofre, muro metálico, arte y
 música definitivos. Pendiente de decidir: nombre (provisional "Última Fogata"), anuncios y compra para quitarlos.

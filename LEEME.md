@@ -50,10 +50,13 @@ De 2 a 4 personas en el mismo Wi-Fi, o conectadas a la zona Wi-Fi de uno de los 
 Todos necesitan la misma versión. Si el anfitrión sale, se acaba la partida; se guarda en su celular en cada
 amanecer. Algunos Wi-Fi públicos o de escuela no dejan que los aparatos se vean entre sí: ahí usen la zona Wi-Fi.
 
-### Por internet (sin probar fuera de casa)
-En la sala, el anfitrión toca Abrir también por internet. Si su módem lo permite, sale un código de siete letras que los
-demás escriben en Entrar. No funciona con datos móviles ni con proveedores que comparten dirección (CGNAT): ahí, instalen
-todos Tailscale, entren a la misma red y escriban la IP que sale marcada como VPN.
+### Por internet
+Uno toca Crear por internet y les pasa el código de cinco letras; los demás lo escriben y tocan Entrar. Sirve con cualquier
+Wi-Fi o con datos. Necesita el servidor intermediario de la carpeta `servidor/`: ahí dice cómo publicarlo gratis.
+Gasta unos 60 MB por hora por jugador. Si al anfitrión se le va el internet, se cierra la sala.
+
+Sin servidor quedan dos caminos: Abrir también por internet, en la sala de Wi-Fi (UPnP, depende del módem), o que todos
+instalen Tailscale y escriban la IP que sale marcada como VPN.
 
 Por Bluetooth, sin probar: activar "Anclaje a red por Bluetooth" en el anfitrión y conectar a los demás.
 

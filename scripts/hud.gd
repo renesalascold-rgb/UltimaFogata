@@ -869,6 +869,8 @@ func abrir_pausa() -> void:
 	var nota := "Se guarda sola en cada amanecer."
 	if Red.activa:
 		nota = "En grupo el juego sigue corriendo." if not mundo.es_servidor else "Si sales, se cierra la sala para todos."
+	if Red.codigo != "":
+		nota = "Código para entrar: %s" % Red.codigo
 	_abrir("Pausa", ["Dificultad: %s" % mundo.dificultad.nombre, _texto_racha(), nota], [
 		["Seguir", cerrar_ventana],
 		["Sonido: sí" if Juego.sonido_activo else "Sonido: no", func() -> void:
