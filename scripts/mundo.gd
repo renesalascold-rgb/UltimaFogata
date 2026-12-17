@@ -28,6 +28,7 @@ var tipos_recurso := {}
 var recetas := {}
 var armas := {}
 var aguas := {}
+var dificultad: DatosDificultad
 var equipos := {} ## Armas y aguas de quien se fue, por nombre, por si vuelve
 var mapa: Mapa
 var tamano := Vector2i.ZERO ## Del mapa, en casillas
@@ -85,6 +86,8 @@ func _ready() -> void:
 	recetas = Juego.cargar_datos("res://datos/recetas")
 	armas = Juego.cargar_datos("res://datos/armas")
 	aguas = Juego.cargar_datos("res://datos/aguas")
+	dificultad = Juego.dificultades[Juego.dificultad]
+	ciclo.dificultad = dificultad
 	combate.mundo = self
 	hallazgos.mundo = self
 	es_servidor = Red.soy_anfitrion()
@@ -642,7 +645,7 @@ func _interactuar(j: Jugador) -> void:
 			var r: PuntoRecurso = o[1]
 			if recibir(r.datos.recurso, 1) == 0:
 				return
-			r.recolectar(ciclo.numero)
+			r.recolectar(ciclo.numero + dificultad.dias_reaparicion)
 			Canal.recurso(r.celda, r.queda)
 			Canal.efecto("madera" if r.datos.recurso == "madera" else "recolectar", r.position, "+1 " + r.datos.recurso)
 		"reparar":
@@ -714,7 +717,7 @@ func _zombies_sueltos() -> void:
 	var libres := ciclo.tope_zombies - 6
 	for i in mapa.zonas.size():
 		var zona: Dictionary = mapa.zonas[i]
-		var cuantos: int = zona.peligro * 2 + (mini(ciclo.numero / 2, 3) if zona.peligro > 0 else 0)
+		var cuantos := roundi((zona.peligro * 2 + (mini(ciclo.numero / 2, 3) if zona.peligro > 0 else 0)) * dificultad.sueltos)
 		var intentos := 40
 		while cuantos > 0 and libres > 0 and intentos > 0:
 			intentos -= 1
@@ -725,17 +728,22 @@ func _zombies_sueltos() -> void:
 			if _lejania(centro(c)) < 150.0 or fogata_cercana(centro(c), 160.0):
 				continue
 			# En lo más peligroso, a partir del tercer día también hay corredores.
-			var rapido: bool = zona.peligro >= 3 and ciclo.numero >= tipos_zombie["corredor"].desde_noche and randf() < 0.35
+			var rapido: bool = zona.peligro >= 3 and ciclo.numero >= primera_noche(tipos_zombie["corredor"]) and randf() < 0.35
 			soltar_zombie(tipos_zombie["corredor" if rapido else "caminante"], centro(c), false)
 			cuantos -= 1
 			libres -= 1
+
+
+## Noche en que aparece un tipo, según la dificultad.
+func primera_noche(t: DatosZombie) -> int:
+	return maxi(t.desde_noche - dificultad.adelanto, 1)
 
 
 func _elegir_tipo() -> DatosZombie:
 	var total := 0.0
 	var posibles: Array[DatosZombie] = []
 	for t: DatosZombie in tipos_zombie.values():
-		if ciclo.numero >= t.desde_noche:
+		if ciclo.numero >= primera_noche(t):
 			posibles.append(t)
 			total += t.peso
 	var r := randf() * total
@@ -761,7 +769,7 @@ func _elegir_accesos() -> void:
 	var todos := range(mapa.accesos.size())
 	todos.shuffle()
 	var cuantos := 1 if ciclo.numero < 3 else (2 if ciclo.numero < 7 else 3)
-	accesos.assign(todos.slice(0, cuantos))
+	accesos.assign(todos.slice(0, mini(cuantos + dificultad.accesos_extra, 3)))
 	Canal.accesos(accesos)
 
 
@@ -1069,7 +1077,7 @@ func _empaquetar() -> Dictionary:
 		if p.celda == c and p.queda < p.datos.cantidad:
 			r.append([c.x, c.y, p.queda, p.vuelve_el_dia])
 	return {
-		"numero": ciclo.numero, "muertos": muertos_total,
+		"numero": ciclo.numero, "muertos": muertos_total, "dificultad": dificultad.id,
 		"inventario": inventario, "mejoras": mejoras.keys(),
 		"estructuras": e, "recursos": r, "zonas": zonas_vistas.keys(), "accesos": accesos,
 		"hallazgos": hallazgos.fichas(),

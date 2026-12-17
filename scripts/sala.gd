@@ -6,6 +6,7 @@ var _nombre: LineEdit
 var _ip: LineEdit
 var _mensaje := ""
 var _esperando := false
+var _eligiendo := false ## El anfitrión está escogiendo la dificultad
 
 
 func _ready() -> void:
@@ -28,7 +29,9 @@ func _ready() -> void:
 
 
 func _redibujar() -> void:
-	if Red.activa and not _esperando:
+	if _eligiendo:
+		_elegir_dificultad()
+	elif Red.activa and not _esperando:
 		_ver_sala()
 	elif not (_nombre and _nombre.has_focus()) and not (_ip and _ip.has_focus()):
 		_ver_inicio() # Con el teclado abierto no se rehace, para no perder lo escrito
@@ -125,7 +128,7 @@ func _ver_lista() -> void:
 		var s: Dictionary = Red.salas[ip]
 		var llena: bool = s.jugadores >= Red.MAXIMO or s.version != Red.VERSION
 		var b := BotonTactil.crear(Vector2(ancho, 25), false)
-		b.texto = "%s   %d/%d%s" % [s.nombre, s.jugadores, Red.MAXIMO, "   día %d" % s.dia if s.dia > 0 else ""]
+		b.texto = "%s   %d/%d%s" % [s.nombre, s.jugadores, Red.MAXIMO, ("   día %d, %s" % [s.dia, Juego.dificultades[s.dificultad].nombre if Juego.dificultades.has(s.dificultad) else ""]) if s.dia > 0 else ""]
 		if s.version != Red.VERSION:
 			b.texto = "%s   otra versión" % s.nombre
 		b.apagado = llena
@@ -162,7 +165,7 @@ func _entrar(ip: String) -> void:
 # --- Sala: esperar a los demás ------------------------------------------------------
 
 func _ver_sala() -> void:
-	if not Red.activa or Red.jugadores.is_empty():
+	if not Red.activa or Red.jugadores.is_empty() or _eligiendo:
 		return
 	_esperando = false
 	var v := _limpiar()
@@ -202,7 +205,7 @@ func _ver_sala() -> void:
 		return
 	_texto("Pueden entrar también con la partida empezada", Vector2(0, 120), v.x, 8, Interfaz.CLARO, true)
 	var guardada := Juego.leer_partida()
-	var botones := [["Cerrar", _cerrar], ["Partida nueva", Red.empezar.bind(false)]]
+	var botones := [["Cerrar", _cerrar], ["Partida nueva", _elegir_dificultad]]
 	if not guardada.is_empty():
 		botones.insert(1, ["Continuar (día %d)" % int(guardada.numero), Red.empezar.bind(true)])
 	var ancho := 300.0 / botones.size()
@@ -210,14 +213,32 @@ func _ver_sala() -> void:
 		_boton(botones[i][0], Vector2(x + i * ancho, y), Vector2(ancho - 4, 26), botones[i][1])
 
 
+func _elegir_dificultad() -> void:
+	_eligiendo = true
+	_limpiar()
+	var guardada := Juego.leer_partida()
+	var s := SelectorDificultad.crear("Reemplaza la partida del grupo, del día %d" % int(guardada.numero) if not guardada.is_empty() else "Los demás ven la que elijas al empezar")
+	s.elegida.connect(Red.empezar.bind(false))
+	s.cancelada.connect(_volver_a_sala)
+	_contenido.add_child(s)
+
+
+func _volver_a_sala() -> void:
+	_eligiendo = false
+	_ver_sala()
+
+
 func _cerrar() -> void:
+	_eligiendo = false
 	Red.salir()
 	_ver_inicio()
 
 
 func _notification(que: int) -> void:
 	if que == NOTIFICATION_WM_GO_BACK_REQUEST:
-		if Red.activa:
+		if _eligiendo:
+			_volver_a_sala()
+		elif Red.activa:
 			_cerrar()
 		else:
 			Juego.ir_al_menu()

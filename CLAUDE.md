@@ -29,6 +29,7 @@ Para ahorrar: leer solo los archivos de la tarea, no todo el proyecto. No abrir 
 - Arma nueva: un `.tres` en `datos/armas/` con uno de los tipos que ya existen; no hace falta código.
 - Armas y aguas son de cada jugador (`Jugador.equipo()`); al cambiarlas, `avisar_equipo()`.
 - Nombres y diseños propios: nada que copie marcas, armas o perks de otros juegos.
+- Dificultad: `Mundo.dificultad` (`datos/dificultades/*.tres`), con multiplicadores; el balance base es Media. Cada una tiene su récord.
 - El almacén (`Mundo.inventario`) y las mejoras son de todo el grupo.
 
 ## Probar antes de entregar
@@ -40,6 +41,7 @@ Todo debe terminar en `Fallos: 0`.
 
 ## Estado
 Etapa 1 completa, más LAN cooperativo (2 a 4) mapa grande por zonas, 13 armas que se rompen,
-escondites, meteoritos y aguas frescas (perks). Dificultad medida con `pruebas/bot.tscn`: 9 a 11 noches con armas, 7 a 10 sin ellas.
+escondites, meteoritos y aguas frescas (perks). cuatro dificultades. Noches que aguanta
+`pruebas/bot.tscn` (4 partidas, tope 15): Fácil 15+, Media 8 a 15, Difícil 6 a 8, Apocalipsis 1 a 5.
 Sigue la etapa 2: Gordo, cofre, muro metálico, arte y
 música definitivos. Pendiente de decidir: nombre (provisional "Última Fogata"), anuncios y compra para quitarlos.

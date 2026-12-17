@@ -53,7 +53,9 @@ func iniciar(m: Mundo) -> void:
 func al_sincronizar() -> void:
 	if mundo.ciclo.numero > 1:
 		_paso_pista = 99
-		aviso("%s %d" % ["Noche" if mundo.es_noche() else "Día", mundo.ciclo.numero])
+		aviso("%s %d" % ["Noche" if mundo.es_noche() else "Día", mundo.ciclo.numero], mundo.dificultad.nombre)
+	else:
+		aviso("Día 1", "Dificultad: %s" % mundo.dificultad.nombre)
 	_actualizar_inventario()
 
 
@@ -651,7 +653,7 @@ func abrir_pausa() -> void:
 	var nota := "Se guarda sola en cada amanecer."
 	if Red.activa:
 		nota = "En grupo el juego sigue corriendo." if not mundo.es_servidor else "Si sales, se cierra la sala para todos."
-	_abrir("Pausa", [nota], [
+	_abrir("Pausa", ["Dificultad: %s" % mundo.dificultad.nombre, nota], [
 		["Seguir", cerrar_ventana],
 		["Sonido: sí" if Juego.sonido_activo else "Sonido: no", func() -> void:
 			Juego.sonido_activo = not Juego.sonido_activo
@@ -673,7 +675,7 @@ func mostrar_recuento(nuevo_record: bool) -> void:
 			danadas += 1
 	lineas.append("Piezas por reparar: %d" % danadas)
 	for t: DatosZombie in mundo.tipos_zombie.values():
-		if t.desde_noche == c.numero + 1:
+		if c.numero + 1 == mundo.primera_noche(t):
 			lineas.append("Hoy en la noche llega: %s" % t.nombre)
 	if nuevo_record:
 		lineas.append("¡Nuevo récord!")
@@ -691,8 +693,9 @@ func mostrar_final(n: int, nuevo_record: bool) -> void:
 	elif Red.activa:
 		botones = [["Salir", Juego.ir_al_menu]]
 	_abrir("Los alcanzaron" if Red.activa else "Te alcanzaron", [
+		"Dificultad: %s" % mundo.dificultad.nombre,
 		"Noches sobrevividas: %d" % n,
-		"¡Nuevo récord!" if nuevo_record else "Récord%s: %d" % [" en grupo" if Red.activa else "", Juego.record_actual()],
+		"¡Nuevo récord!" if nuevo_record else "Récord%s en %s: %d" % [" en grupo" if Red.activa else "", mundo.dificultad.nombre, Juego.record_actual()],
 		"Zombies eliminados: %d" % mundo.muertos_total,
 	] + (["Espera a que %s empiece otra" % Red.nombre_de(1)] if Red.activa and not mundo.es_servidor else []), botones, Interfaz.ROJO)
 

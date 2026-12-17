@@ -130,7 +130,7 @@ func resumen() -> Dictionary:
 	var ids := m.jugadores.keys()
 	ids.sort()
 	for id in ids: q[id] = [m.jugadores[id].armas.map(func(x: Dictionary) -> String: return "%s %d" % [x.id, x.usos]), m.jugadores[id].activa, m.jugadores[id].aguas]
-	return { "hallazgos": hash(h), "nh": h.size(), "equipos": str(q), "estructuras": hash(e), "n": e.size(), "recursos": hash(r), "inventario": m.inventario.duplicate(), "mejoras": m.mejoras.keys(),
+	return { "dificultad": m.dificultad.id, "hallazgos": hash(h), "nh": h.size(), "equipos": str(q), "estructuras": hash(e), "n": e.size(), "recursos": hash(r), "inventario": m.inventario.duplicate(), "mejoras": m.mejoras.keys(),
 		"numero": m.ciclo.numero, "fase": m.ciclo.fase, "zombies": m.zombies_vivos(), "jugadores": j,
 		"capacidad": m.capacidad(), "ventana": m.hud._ventana != null, "estado": m.hud._estado.text }
 
@@ -142,7 +142,7 @@ func comparar(ids: Array, momento: String) -> void:
 		var suyo: Variant = await pedir(id, "resumen")
 		if suyo == null: continue
 		var iguales := true
-		for k in ["hallazgos", "nh", "equipos", "estructuras", "n", "recursos", "inventario", "mejoras", "numero", "fase", "zombies", "capacidad"]:
+		for k in ["dificultad", "hallazgos", "nh", "equipos", "estructuras", "n", "recursos", "inventario", "mejoras", "numero", "fase", "zombies", "capacidad"]:
 			if mio[k] != suyo[k]:
 				iguales = false
 				print("         %s: anfitrión %s, %s %s" % [k, mio[k], Red.nombre_de(id), suyo[k]])
@@ -171,6 +171,7 @@ func anfitrion() -> void:
 	ok(colores.size() == 3, "cada quien con su color")
 	await esperar(0.3)
 	await foto("sala")
+	Juego.elegir_dificultad("dificil")
 	Red.empezar(false)
 	ok(await hasta(func() -> bool: return m != null and m.jugadores.size() == 3), "los tres aparecen en el mapa")
 	if m == null: return

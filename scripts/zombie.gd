@@ -37,7 +37,7 @@ var _red_pos := Vector2.ZERO
 func activar(tipo: DatosZombie, pos: Vector2, perseguir: bool) -> void:
 	datos = tipo
 	position = pos
-	vida = roundi(tipo.vida * (1.0 + mundo.ciclo.vida_extra * (mundo.ciclo.numero - 1)))
+	vida = mundo.ciclo.vida_de(tipo.vida)
 	sprite.texture = tipo.textura
 	sprite.modulate = Color.WHITE
 	estado = Estado.PERSEGUIR if perseguir else Estado.VAGAR
@@ -107,7 +107,7 @@ func jalar(centro: Vector2, fuerza: float) -> void:
 
 
 func _velocidad() -> float:
-	return datos.velocidad * (0.3 if _hielo > 0.0 else 1.0)
+	return datos.velocidad * mundo.dificultad.velocidad * (0.3 if _hielo > 0.0 else 1.0)
 
 
 func _tenir(fuego: bool, hielo: bool) -> void:

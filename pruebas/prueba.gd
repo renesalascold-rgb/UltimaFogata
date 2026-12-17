@@ -78,6 +78,8 @@ func _ready() -> void:
 		if a.begins_with("fotos="):
 			fotos = a.trim_prefix("fotos=")
 	Juego.borrar_partida()
+	Juego.records = {}
+	Juego.elegir_dificultad("media")
 	seed(5)
 	await nuevo()
 	var base := Mundo.a_celda(m.jugador.position)
@@ -233,6 +235,8 @@ func _ready() -> void:
 
 	await _armas()
 
+	await _dificultades()
+
 	print("Noche completa con 50 zombies")
 	await nuevo()
 	sin_zombies()
@@ -282,7 +286,7 @@ func _ready() -> void:
 	print("Muerte")
 	m.jugador.recibir_dano(1000000, Vector2.ZERO)
 	await esperar(2.0)
-	ok(not Juego.hay_partida() and Juego.record == 12, "borra la partida y guarda récord 12 (%d)" % Juego.record)
+	ok(not Juego.hay_partida() and Juego.record_actual() == 12, "borra la partida y guarda récord 12 (%d)" % Juego.record_actual())
 	await foto("08_final")
 	get_tree().paused = false
 	m.queue_free()
@@ -291,7 +295,7 @@ func _ready() -> void:
 		add_child(menu)
 		await esperar(0.5)
 		await foto("09_menu")
-	Juego.record = 0
+	Juego.records = {}
 	Juego.guardar_ajustes()
 	print("\nFallos: %d" % fallos)
 	get_tree().quit(fallos)
@@ -447,3 +451,49 @@ func _armas() -> void:
 	ok(j.muerto and not m._terminada and j.aguas.is_empty(), "al caer se pierden las aguas")
 	await esperar(2.6)
 	ok(not j.muerto and j.vida >= 45.0, "el café de olla lo levanta solo")
+
+
+func _dificultades() -> void:
+	print("Dificultad")
+	var vidas := []
+	var hordas := []
+	for d: DatosDificultad in Juego.lista_dificultades():
+		Juego.elegir_dificultad(d.id)
+		await nuevo()
+		sin_zombies()
+		m.ciclo.numero = 5
+		vidas.append(m.ciclo.vida_de(30))
+		hordas.append(m.ciclo.tamano_horda())
+	ok(vidas.size() == 4 and vidas[0] < vidas[1] and vidas[1] < vidas[2] and vidas[2] < vidas[3], "los zombies aguantan más en cada una %s" % [vidas])
+	ok(hordas[0] < hordas[1] and hordas[1] < hordas[2] and hordas[2] < hordas[3], "la horda de la noche 5 crece %s" % [hordas])
+	ok(m.primera_noche(m.tipos_zombie["corredor"]) == 1 and m.dificultad.id == "apocalipsis", "en Apocalipsis los corredores llegan desde la noche 1")
+	m.ciclo.numero = 2
+	m._elegir_accesos()
+	ok(m.accesos.size() == 2, "y por un lado más")
+	Juego.registrar_noches(3)
+	ok(Juego.record_de("apocalipsis") == 3 and Juego.record_de("media") == 0, "cada dificultad tiene su récord")
+	m.guardar()
+	Juego.elegir_dificultad("facil")
+	ok(Juego.dificultad_guardada() == "apocalipsis", "la partida recuerda su dificultad")
+	# Partidas de la 0.4: no traían dificultad.
+	var vieja := Juego.leer_partida()
+	vieja.erase("dificultad")
+	Juego.escribir_partida(vieja)
+	ok(Juego.dificultad_guardada() == "media", "una partida anterior cuenta como Media")
+	Juego.borrar_partida()
+	# El menú: tocar una tarjeta y empezar.
+	m.queue_free()
+	m = null
+	var menu: Node = load("res://escenas/menu.tscn").instantiate()
+	add_child(menu)
+	await esperar(0.2)
+	menu._elegir_dificultad()
+	await esperar(0.2)
+	await foto("10_dificultad")
+	var sel: SelectorDificultad = menu.get_children().filter(func(n: Node) -> bool: return n is SelectorDificultad)[0]
+	tocar(sel._tarjetas["dificil"].global_position + Vector2(20, 40))
+	tocar(sel._tarjetas["dificil"].global_position + Vector2(20, 40), 0, false)
+	ok(Juego.dificultad == "dificil", "se elige tocando la tarjeta")
+	menu.queue_free()
+	Juego.elegir_dificultad("media")
+	Juego.records = {}

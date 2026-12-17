@@ -15,12 +15,15 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	Juego.sonido_activo = false
 	var n := 3
+	var dif := "media"
 	for x in OS.get_cmdline_user_args():
 		if x == "sin_armas": buscar_armas = false
+		if x.begins_with("dificultad="): dif = x.trim_prefix("dificultad=")
 		if x.begins_with("partidas="): n = int(x.trim_prefix("partidas="))
 	for i in n:
 		seed(100 + i)
 		Juego.cargar_partida = false
+		Juego.elegir_dificultad(dif)
 		m = load("res://escenas/mundo.tscn").instantiate()
 		m.process_mode = Node.PROCESS_MODE_PAUSABLE
 		add_child(m)
@@ -31,7 +34,7 @@ func _ready() -> void:
 		get_tree().paused = false
 		m.queue_free()
 		await get_tree().process_frame
-	Juego.borrar_partida(); Juego.record = 0; Juego.sonido_activo = true; Juego.guardar_ajustes()
+	Juego.borrar_partida(); Juego.records = {}; Juego.dificultad = "media"; Juego.sonido_activo = true; Juego.guardar_ajustes()
 	get_tree().quit()
 
 

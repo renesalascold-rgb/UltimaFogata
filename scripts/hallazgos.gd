@@ -55,7 +55,7 @@ func amanecer(dia: int) -> void:
 		var c := _buscar_lugar(Rect2i(mundo.mapa.inicio - Vector2i(9, 6), Vector2i(19, 13)), 60.0)
 		if c.x >= 0:
 			poner("caja", c, _arma_al_azar(0), dia)
-	var meta := escondites + escondites_por_companero * (mundo.jugadores.size() - 1)
+	var meta := roundi((escondites + escondites_por_companero * (mundo.jugadores.size() - 1)) * mundo.dificultad.escondites)
 	var cerrados := lista.values().filter(func(h: Hallazgo) -> bool: return not h.abierto).size()
 	var intentos := 80
 	while cerrados < meta and intentos > 0:
@@ -77,7 +77,7 @@ func _premio(peligro: int) -> Dictionary:
 
 
 func _arma_al_azar(peligro: int) -> Dictionary:
-	var tabla := rarezas[clampi(peligro, 0, rarezas.size() - 1)]
+	var tabla := rarezas[clampi(peligro + mundo.dificultad.suerte, 0, rarezas.size() - 1)]
 	var r := randf() * 100.0
 	var rareza := 0
 	for i in tabla.size():

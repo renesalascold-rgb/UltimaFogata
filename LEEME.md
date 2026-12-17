@@ -16,6 +16,7 @@ Supervivencia zombie en pixel art para Android. Prototipo, etapa 1. Hecho en God
 | Zombies | `datos/zombies/*.tres` |
 | Piezas y sus costos | `datos/piezas/*.tres` |
 | Cuánto da cada árbol, auto, etc. | `datos/recursos/*.tres` |
+| Las cuatro dificultades | `datos/dificultades/*.tres` |
 | Armas: daño, alcance, usos, rareza | `datos/armas/*.tres` |
 | Aguas frescas | `datos/aguas/*.tres` |
 | Cuántos escondites, carritos y meteoritos salen | `escenas/mundo.tscn`, nodo Hallazgos |
@@ -47,7 +48,7 @@ Por Bluetooth, sin probar: activar "Anclaje a red por Bluetooth" en el anfitrió
 ## Pruebas
     godot --headless res://pruebas/prueba.tscn
     bash pruebas/lan.sh
-    godot --headless --fixed-fps 60 res://pruebas/bot.tscn -- partidas=3
+    godot --headless --fixed-fps 60 res://pruebas/bot.tscn -- partidas=3 dificultad=media
 
 La primera revisa las reglas, la segunda abre varios juegos conectados por LAN y la tercera juega partidas sola
 para medir la dificultad. La primera y la tercera borran la partida guardada y el récord de esa computadora.

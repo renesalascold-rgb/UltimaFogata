@@ -8,7 +8,7 @@ signal conectado ## Este jugador ya está dentro de la sala
 signal fallo(motivo: String) ## No se pudo entrar, o se cortó antes de empezar
 signal conexion_perdida ## El anfitrión se fue a media partida
 
-const VERSION := 3 ## Súbelo cuando cambie lo que se manda por la red
+const VERSION := 4 ## Súbelo cuando cambie lo que se manda por la red
 const JUEGO := "ultima-fogata"
 const PUERTO := 47800
 const PUERTO_BUSQUEDA := 47801
@@ -154,7 +154,7 @@ func _registrar(version: int, nombre: String) -> void:
 		par.set_timeout(64, 12000, 25000)
 	_difundir_lista()
 	if en_partida:
-		_iniciar.rpc_id(id, partida)
+		_iniciar.rpc_id(id, partida, Juego.dificultad)
 
 
 func _rechazar(id: int, motivo: String) -> void:
@@ -191,17 +191,20 @@ func _lista(nueva: Dictionary) -> void:
 
 ## Solo el anfitrión. Sirve también para "Otra partida".
 func empezar(continuar: bool) -> void:
+	if continuar:
+		Juego.elegir_dificultad(Juego.dificultad_guardada())
 	partida += 1
 	en_partida = true
 	listos.clear()
 	for id in jugadores:
 		if id != 1:
-			_iniciar.rpc_id(id, partida)
+			_iniciar.rpc_id(id, partida, Juego.dificultad)
 	Juego.abrir_mundo(continuar)
 
 
 @rpc("authority", "reliable")
-func _iniciar(numero: int) -> void:
+func _iniciar(numero: int, dificultad: String) -> void:
+	Juego.elegir_dificultad(dificultad)
 	partida = numero
 	en_partida = true
 	Juego.abrir_mundo(false)
@@ -286,6 +289,7 @@ func _contestar() -> void:
 		_respondedor.put_packet(JSON.stringify({
 			"juego": JUEGO, "version": VERSION, "nombre": Juego.nombre, "jugadores": jugadores.size(),
 			"dia": Canal.mundo.ciclo.numero if Canal.mundo else 0,
+			"dificultad": Juego.dificultad if Canal.mundo else "",
 		}).to_utf8_buffer())
 
 
@@ -319,6 +323,7 @@ func _preguntar(delta: float) -> void:
 			"nombre": Juego.limpiar_nombre(str(datos.get("nombre", ""))),
 			"jugadores": int(datos.get("jugadores", 1)),
 			"dia": int(datos.get("dia", 0)),
+			"dificultad": str(datos.get("dificultad", "")),
 			"version": int(datos.get("version", 0)),
 			"visto": Time.get_ticks_msec(),
 		}

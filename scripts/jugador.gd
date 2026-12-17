@@ -195,7 +195,7 @@ func _necesidades(delta: float) -> void:
 		return
 	if estado == Estado.FUERA:
 		return
-	hambre = maxf(hambre - hambre_por_segundo * (frio if con_frio else 1.0) * delta, 0.0)
+	hambre = maxf(hambre - hambre_por_segundo * mundo.dificultad.hambre * (frio if con_frio else 1.0) * delta, 0.0)
 	if _curacion > 0.0:
 		var c := minf(_curacion, 5.0 * delta)
 		_curacion -= c
@@ -283,7 +283,9 @@ func gastar_arma() -> void:
 	if activa == 0 or (aguas.has("tepache") and randf() < 0.4):
 		return
 	var a := armas[activa - 1]
-	a.usos -= 1
+	# El desgaste con decimales es una probabilidad: 1.25 gasta doble una de cada cuatro veces.
+	var d := mundo.dificultad.desgaste
+	a.usos -= int(d) + (1 if randf() < d - int(d) else 0)
 	if a.usos <= 0:
 		Canal.efecto("quiebre", position, "¡Se rompió!", Color("f08a2a"))
 		armas.remove_at(activa - 1)

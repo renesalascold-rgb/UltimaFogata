@@ -6,26 +6,31 @@ const RUTA_PARTIDA_LAN := "user://partida_lan.json" ## La guarda solo el anfitri
 const RUTA_AJUSTES := "user://ajustes.cfg"
 const VERSION_PARTIDA := 3
 
-var record := 0 ## Más noches sobrevividas en una partida
-var record_lan := 0 ## Lo mismo, jugando en grupo
+var records := {} ## Más noches sobrevividas, por dificultad ("media") y en grupo ("lan_media")
+var dificultades := {} ## id → DatosDificultad
+var dificultad := "media" ## La de la partida abierta, o la última elegida
 var nombre := "Jugador"
 var sonido_activo := true
 var cargar_partida := false ## El menú lo activa al tocar "Continuar"
 
 
 func _ready() -> void:
+	dificultades = cargar_datos("res://datos/dificultades")
 	var cfg := ConfigFile.new()
 	if cfg.load(RUTA_AJUSTES) == OK:
-		record = cfg.get_value("juego", "record", 0)
-		record_lan = cfg.get_value("juego", "record_lan", 0)
+		records = cfg.get_value("juego", "records", {})
+		if not cfg.has_section_key("juego", "records"):
+			# Antes de la 0.5 había un solo récord: cuenta como dificultad media.
+			records = { "media": cfg.get_value("juego", "record", 0), "lan_media": cfg.get_value("juego", "record_lan", 0) }
+		elegir_dificultad(cfg.get_value("juego", "dificultad", "media"))
 		nombre = limpiar_nombre(cfg.get_value("juego", "nombre", nombre))
 		sonido_activo = cfg.get_value("juego", "sonido", true)
 
 
 func guardar_ajustes() -> void:
 	var cfg := ConfigFile.new()
-	cfg.set_value("juego", "record", record)
-	cfg.set_value("juego", "record_lan", record_lan)
+	cfg.set_value("juego", "records", records)
+	cfg.set_value("juego", "dificultad", dificultad)
 	cfg.set_value("juego", "nombre", nombre)
 	cfg.set_value("juego", "sonido", sonido_activo)
 	cfg.save(RUTA_AJUSTES)
@@ -35,16 +40,34 @@ func guardar_ajustes() -> void:
 func registrar_noches(noches: int) -> bool:
 	if noches <= record_actual():
 		return false
-	if Red.activa:
-		record_lan = noches
-	else:
-		record = noches
+	records[("lan_" if Red.activa else "") + dificultad] = noches
 	guardar_ajustes()
 	return true
 
 
+## Récord de una dificultad; solo o en grupo, según cómo se esté jugando.
+func record_de(id: String) -> int:
+	return int(records.get(("lan_" if Red.activa else "") + id, 0))
+
+
 func record_actual() -> int:
-	return record_lan if Red.activa else record
+	return record_de(dificultad)
+
+
+func elegir_dificultad(id: String) -> void:
+	dificultad = id if dificultades.has(id) else "media"
+
+
+## Las dificultades de la más fácil a la más difícil.
+func lista_dificultades() -> Array:
+	var l := dificultades.values()
+	l.sort_custom(func(a: DatosDificultad, b: DatosDificultad) -> bool: return a.orden < b.orden)
+	return l
+
+
+## Al continuar vale la dificultad con la que se empezó esa partida.
+func dificultad_guardada() -> String:
+	return leer_partida().get("dificultad", "media")
 
 
 func limpiar_nombre(texto: String) -> String:
@@ -92,6 +115,8 @@ func borrar_partida() -> void:
 ## Partida para un jugador.
 func jugar(continuar: bool) -> void:
 	Red.salir()
+	if continuar:
+		elegir_dificultad(dificultad_guardada())
 	abrir_mundo(continuar)
 
 
