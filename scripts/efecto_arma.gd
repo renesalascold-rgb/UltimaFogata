@@ -74,6 +74,10 @@ func _draw() -> void:
 			for i in 8:
 				var q := puntos[0] + Vector2.from_angle(i * TAU / 8.0 + 0.3) * radio * p
 				draw_rect(Rect2(q.round() - Vector2.ONE, Vector2(3, 3)), Color(Color.WHITE, 1.0 - p))
+		"marca":
+			# Aquí va a caer algo: hay que quitarse.
+			draw_circle(puntos[0], radio * p, Color(color, 0.25))
+			draw_arc(puntos[0], radio, 0, TAU, 20, Color(1.0, 0.35, 0.3, 0.5 + 0.5 * absf(sin(_t * 14.0))), 1.0)
 		"cono":
 			# puntos: origen y dirección
 			for i in 9:

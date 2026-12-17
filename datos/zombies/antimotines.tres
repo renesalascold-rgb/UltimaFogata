@@ -1,0 +1,20 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/datos/datos_zombie.gd" id="1"]
+[ext_resource type="Texture2D" path="res://arte/antimotines.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+textura = ExtResource("2")
+id = "antimotines"
+nombre = "Antimotines"
+vida = 24
+velocidad = 18.0
+dano = 7
+dano_estructura = 5
+pausa_ataque = 1.2
+desde_noche = 7
+peso = 0.3
+costo_muro = 6.0
+armadura = 0.5
+empujable = 0.4

@@ -8,6 +8,7 @@ var camino: Array[Vector2i] = []
 var meta := Vector2i(-1, -1)
 var a: AStarGrid2D
 var _espera_obra := 0.0
+var detalle := false ## "-- detalle" cuenta cada pelea con un titán
 var buscar_armas := true ## "-- sin_armas" para medir sin ellas
 
 
@@ -17,6 +18,7 @@ func _ready() -> void:
 	var n := 3
 	var dif := "media"
 	for x in OS.get_cmdline_user_args():
+		if x == "detalle": detalle = true
 		if x == "sin_armas": buscar_armas = false
 		if x.begins_with("dificultad="): dif = x.trim_prefix("dificultad=")
 		if x.begins_with("partidas="): n = int(x.trim_prefix("partidas="))
@@ -72,6 +74,9 @@ func jugar() -> void:
 				m.hud.cerrar_ventana()
 				m.ciclo.avanzar()
 		pensar(j)
+		if detalle and m.es_noche() and m.ciclo.numero >= 4 and Engine.get_physics_frames() % 120 == 0:
+			var t := m.zombies.filter(func(z: Zombie) -> bool: return z.vivo() and z.datos.jefe)
+			print("      %.0f s: vida %d, titán %s, cerca %d, muros %d, %s %s" % [m.ciclo.tiempo, j.vida, "%d a %d px" % [t[0].vida, t[0].position.distance_to(j.position)] if t else "-", m.combate._cerca(j.position, 60.0).size(), cuenta("muro"), j.arma_actual().id, m.combate._cerca(j.position, 75.0).map(func(z: Zombie) -> String: return "%s@%d%s" % [z.datos.id, z.position.distance_to(j.position), "!" if m.combate.hay_linea(z.position, j.position) else ""])])
 
 
 func pensar(j: Jugador) -> void:
@@ -81,6 +86,7 @@ func pensar(j: Jugador) -> void:
 		if m.inventario.comida > 0: j.comer()
 	# Con zombies cerca usa lo mejor que traiga; el bate si están solos.
 	var rivales := m.combate._cerca(j.position, 90.0).size()
+	if m.zombies.any(func(z: Zombie) -> bool: return z.vivo() and z.datos.jefe and z.position.distance_to(j.position) < 140.0): rivales += 2
 	var mejor_arma := 0
 	for i in j.armas.size():
 		if rivales >= 2 and (mejor_arma == 0 or m.armas[j.armas[i].id].rareza > m.armas[j.armas[mejor_arma - 1].id].rareza):
@@ -151,16 +157,26 @@ func construir_base(j: Jugador) -> void:
 				return
 
 
+var _cam: Array[Vector2i] = []
+var _cam_meta := Vector2i(-1, -1)
+var _cam_hasta := 0.0
 func ir(j: Jugador, c: Vector2i) -> void:
-	for e: Estructura in m.estructuras.values():
-		a.set_point_solid(e.celda, e.datos.bloquea and not e.datos.es_puerta)
 	var yo := m.a_celda(j.position)
 	if yo == c:
 		var d := Mundo.centro(c) - j.position
 		j.mover = d / 8.0 if d.length() > 2.0 else Vector2.ZERO
 		return
-	var solido := a.is_point_solid(c)
-	var cam := a.get_id_path(yo, c, true)
+	# El mapa es grande: el camino se reutiliza mientras siga pasando por aquí.
+	_cam_hasta -= 1.0 / 60.0
+	var k := _cam.find(yo)
+	if _cam_meta != c or _cam_hasta <= 0.0 or k < 0:
+		for e: Estructura in m.estructuras.values():
+			a.set_point_solid(e.celda, e.datos.bloquea and not e.datos.es_puerta)
+		_cam = a.get_id_path(yo, c, true)
+		_cam_meta = c
+		_cam_hasta = 1.5
+		k = 0
+	var cam := _cam.slice(k)
 	if cam.size() < 2:
 		j.mover = j.position.direction_to(Mundo.centro(c))
 		return

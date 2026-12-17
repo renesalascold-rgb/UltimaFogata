@@ -15,8 +15,8 @@ enum Fase { DIA, ATARDECER, NOCHE, AMANECER }
 @export var zombies_por_noche := 12
 @export var extra_por_companero := 0.6 ## Horda: 0.6 = 60 % más por cada jugador adicional
 @export var tope_zombies := 140
-## Vida y daño extra de los zombies por cada noche (0.08 = 8 % más)
-@export var vida_extra := 0.08
+## Vida y daño extra de los zombies por cada noche (0.06 = 6 % más)
+@export var vida_extra := 0.06
 @export var dano_extra := 0.02
 ## En qué momento de la noche sale cada oleada (0 = al inicio, 1 = al final)
 @export var oleadas: Array[float] = [0.0, 0.3, 0.6]

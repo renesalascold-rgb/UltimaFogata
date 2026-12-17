@@ -58,3 +58,16 @@ x=t(.75); f=95+45*np.sin(2*np.pi*9*x)-40*x; s('pedo',env((((np.cumsum(f)/F)%1)*2
 x=t(.9); s('motor',env(((np.cumsum(55+60*np.abs(np.sin(2*np.pi*2.2*x))+90*x)/F)%1*2-1)+.3*ruido(.9,6),a=.05,p=.3),.4)
 x=t(1.2); s('ovni',env(np.sin(2*np.pi*np.cumsum(520+220*np.sin(2*np.pi*7*x))/F),a=.15,p=.5),.3)
 s('plaf',env(ruido(.16,12)+.5*desliza(240,70,.16),p=2.5),.45)
+# Vehículos
+x=t(.14); s('moto',env((((np.cumsum(92+30*x/.14)/F)%1)*2-1)+.4*ruido(.14,5),a=.01,p=.5),.22)
+x=t(.16); s('camion',env((((np.cumsum(46+8*x/.16)/F)%1)*2-1)+.5*ruido(.16,9),a=.01,p=.5),.28)
+x=t(.28); s('timbre',np.concatenate([env(np.sin(2*np.pi*1900*x)+.5*np.sin(2*np.pi*2850*x),p=2.5)]*2),.25)
+s('patineta',env(ruido(.3,4)*(.6+.4*np.sign(np.sin(2*np.pi*22*t(.3)))),a=.02,p=1),.25)
+x=t(.75); s('claxon',env(cuad(np.full(len(x),311.))+cuad(np.full(len(x),392.)),a=.02,p=.25),.35)
+# Zombies grandes y ataque aéreo
+x=t(1.3); s('caza',env(ruido(1.3,2)*np.interp(x,[0,.55,1.3],[.1,1,.15])+.35*desliza(900,120,1.3)*np.interp(x,[0,.55,1.3],[.1,1,.1]),a=.1,p=.5),.6)
+x=t(1.1); s('titan',env(np.sign(np.sin(2*np.pi*np.cumsum(62+22*np.sin(2*np.pi*3*x)-20*x)/F))*(.55+.45*ruido(1.1,30)),a=.08,p=.8),.55)
+x=t(.9); s('grito',env(voz([700,1500,1350,900],.9,.35,.35),a=.04,p=.6),.35)
+s('pisoton',env(ruido(.5,14)+1.2*desliza(90,28,.5),p=2.2),.65)
+s('escupe',env(ruido(.16,6)+.6*desliza(500,160,.16),p=2),.35)
+x=t(.5); s('revienta',env(ruido(.5,10)*(.6+.4*np.sin(2*np.pi*23*x))+.5*desliza(200,50,.5),p=2),.5)

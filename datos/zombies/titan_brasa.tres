@@ -1,0 +1,29 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/datos/datos_zombie.gd" id="1"]
+[ext_resource type="Texture2D" path="res://arte/titan_brasa.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+textura = ExtResource("2")
+id = "titan_brasa"
+nombre = "Titán de Brasa"
+vida = 420
+velocidad = 16.0
+dano = 20
+dano_estructura = 28
+pausa_ataque = 1.6
+desde_noche = 15
+peso = 0.0
+costo_muro = 1.0
+radio = 12.0
+alcance = 26.0
+empujable = 0.0
+jefe = true
+especial = "pisoton"
+especial_cada = 5.0
+especial_alcance = 64.0
+especial_radio = 62.0
+especial_dano = 12
+especial_dano_estructura = 14
+color = Color(0.941, 0.541, 0.165, 1)

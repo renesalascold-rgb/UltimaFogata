@@ -12,6 +12,10 @@ func _ready() -> void:
 	m.ciclo.set_process(false)
 	m.jugador.hambre_por_segundo = 0.0
 	await get_tree().create_timer(0.5).timeout
+	if "solo=novedades" in OS.get_cmdline_user_args():
+		await _novedades(m)
+		get_tree().quit()
+		return
 	if "solo=mascotas" in OS.get_cmdline_user_args():
 		await _mascotas(m)
 		get_tree().quit()
@@ -27,7 +31,7 @@ func _ready() -> void:
 	sv.get_texture().get_image().save_png(ruta.path_join("mapa.png"))
 	sv.queue_free()
 	var noche := ["iglesia", "super"]
-	for p in [["parque", 54, 43], ["plaza", 36, 44], ["barrio", 20, 15], ["casa", 20, 10], ["cabana", 7, 29], ["granja", 20, 63], ["iglesia", 52, 66], ["muelle", 65, 64], ["gas", 75, 29], ["desguace", 88, 13], ["clinica", 76, 13], ["super", 89, 50], ["puente", 62, 35]]:
+	for p in [["parque", 102, 75], ["plaza", 84, 76], ["barrio", 68, 47], ["casa", 68, 42], ["cabana", 55, 61], ["granja", 68, 95], ["iglesia", 100, 98], ["muelle", 113, 96], ["gas", 123, 61], ["desguace", 136, 45], ["clinica", 124, 45], ["super", 137, 82], ["puente", 110, 67], ["mina", 22, 8], ["skate", 101, 25], ["feria", 170, 31], ["militar", 170, 53], ["pista", 172, 88], ["playa", 150, 117], ["motel", 73, 121], ["maizal", 21, 121], ["escuela", 20, 54], ["fabrica", 68, 8], ["colonia", 132, 13]]:
 		m.jugador.position = Mundo.centro(Vector2i(p[1], p[2]))
 		m.jugador.vida = 100.0
 		m.ciclo.fase = Ciclo.Fase.NOCHE if p[0] in noche else Ciclo.Fase.DIA
@@ -137,3 +141,88 @@ func _mascotas(m: Mundo) -> void:
 func _toma(nombre: String) -> void:
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(ruta.path_join(nombre + ".png"))
+
+
+## Vehículos, tipos de zombie, titanes y ataque aéreo.
+func _novedades(m: Mundo) -> void:
+	var j := m.jugador
+	m.hud.set_process(true)
+	m._pausa_poblar = 1e9
+	var calle := Mundo.centro(Vector2i(74, 67))
+	var limpia := func() -> void:
+		for z in m.zombies: z.apagar()
+		j.vida = 100.0
+		j.escudo = 0.0
+		if j.vehiculo: m.vehiculos.bajar(j)
+		if m.hud._aviso_tween: m.hud._aviso_tween.kill()
+		m.hud._aviso.modulate.a = 0.0
+	m.poner_estructura(m.piezas["fogata"], m.mapa.inicio + Vector2i(1, 1))
+	for tipo in ["patineta", "bicicleta", "moto", "camion"]:
+		limpia.call()
+		j.position = calle
+		var v := m.vehiculos.poner(tipo, j.position)
+		m.vehiculos.subir(j, v)
+		m.hud._aviso.modulate.a = 0.0
+		if tipo == "moto" or tipo == "camion":
+			m.ciclo.fase = Ciclo.Fase.NOCHE if tipo == "camion" else Ciclo.Fase.DIA
+			for i in 26: m.soltar_zombie(m.tipos_zombie[["caminante", "reptador", "corredor"][i % 3]], j.position + Vector2(70 + i * 9, -22 + (i * 17) % 44), true)
+		for d in [["der", Vector2.RIGHT], ["aba", Vector2.DOWN], ["arr", Vector2.UP]]:
+			j.mover = d[1]
+			for k in 45:
+				j.mover = d[1]
+				m.hud._joystick.valor = d[1]
+				await get_tree().physics_frame
+			await _toma("v_%s_%s" % [tipo, d[0]])
+		m.hud._joystick.valor = Vector2.ZERO
+		m.vehiculos.borrar(v.id)
+	m.ciclo.fase = Ciclo.Fase.NOCHE
+	m.ciclo.tiempo = 5.0
+	m.accesos.assign([2])
+	m._pendientes.assign([5])
+	for t in ["titan", "titan_chatarra", "titan_brasa"]:
+		limpia.call()
+		j.position = calle
+		j.escudo = 99.0
+		for y in range(-3, 4): m.poner_estructura(m.piezas["muro"], Vector2i(78, 67 + y))
+		m.soltar_zombie(m.tipos_zombie[t], calle + Vector2(105, 0), true)
+		var i := 0
+		for x in ["gordo", "escupidor", "gritona", "antimotines", "reptador", "gordo", "corredor"]:
+			m.soltar_zombie(m.tipos_zombie[x], calle + Vector2(90 + (i * 13) % 50, -50 + i * 17), true)
+			i += 1
+		await get_tree().create_timer(2.2).timeout
+		j.escudo = 0.0
+		await _toma("t_%s" % t)
+		for e in m.estructuras.values():
+			if e.datos.id == "muro": m.quitar_estructura(e)
+	limpia.call()
+	j.position = calle
+	j.cazas = 1
+	j.vida = 100.0
+	for i in 90: m.soltar_zombie(m.tipos_zombie[["caminante", "corredor", "reptador", "gordo"][i % 4]], calle + Vector2.from_angle(i * 2.4) * Vector2(1.6, 0.9) * (40.0 + i * 1.3), true)
+	m.hud.llamar_caza()
+	await get_tree().create_timer(1.62).timeout
+	j.vida = 100.0
+	await _toma("c_0")
+	await get_tree().create_timer(1.0).timeout
+	j.vida = 100.0
+	await _toma("c_1")
+	limpia.call()
+	m.ciclo.fase = Ciclo.Fase.DIA
+	m.ciclo.tiempo = 30.0
+	j.position = calle
+	var c := m.hallazgos.poner("carrito", Vector2i(76, 67), { "c": "agua", "id": "jamaica" }, 1)
+	for k in 90:
+		m.hud._joystick.valor = Vector2.RIGHT
+		await get_tree().physics_frame
+	m.hud._joystick.valor = Vector2.ZERO
+	await _toma("carrito")
+	m.hallazgos.borrar(c.id)
+	m.hud.abrir_pausa()
+	await get_tree().process_frame
+	await _toma("pausa")
+	m.hud.cerrar_ventana()
+	for i in m.mapa.zonas.size(): m.zonas_vistas[i] = true
+	for v in m.vehiculos.lista.values(): v.visto = true
+	m.hud.abrir_mapa()
+	await get_tree().create_timer(0.3, true).timeout
+	await _toma("mapa_juego")

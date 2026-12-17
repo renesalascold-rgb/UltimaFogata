@@ -1,18 +1,21 @@
 extends Node
-## Autoload: conexión LAN. Crear o buscar salas, entrar, salir y lista de jugadores.
+## Autoload: conexión en LAN o por internet directo al anfitrión. Crear o buscar salas, entrar, salir y lista de jugadores.
 ## El anfitrión es el servidor (id 1). Lo que pasa dentro de la partida va por canal.gd.
 
 signal jugadores_cambiaron
 signal salas_cambiaron
 signal conectado ## Este jugador ya está dentro de la sala
 signal fallo(motivo: String) ## No se pudo entrar, o se cortó antes de empezar
+signal internet_cambio ## Avanzó lo de abrir la sala por internet
 signal conexion_perdida ## El anfitrión se fue a media partida
 
-const VERSION := 5 ## Súbelo cuando cambie lo que se manda por la red
+const VERSION := 6 ## Súbelo cuando cambie lo que se manda por la red
 const JUEGO := "ultima-fogata"
 const PUERTO := 47800
 const PUERTO_BUSQUEDA := 47801
 const MAXIMO := 4
+## Para los códigos de sala: sin letras que se confundan (0/O, 1/I/L)
+const LETRAS := "23456789ABCDEFGHJKMNPQRSTUVWXYZ*"
 const COLORES: Array[Color] = [Color("6fa8d0"), Color("e08a6a"), Color("7fc078"), Color("c090e0")]
 
 var activa := false ## Hay sala abierta o estamos en una
@@ -21,6 +24,10 @@ var salas := {} ## ip → {"nombre", "jugadores", "dia", "visto"}
 var en_partida := false
 var partida := 0 ## Número de partida, para ignorar paquetes de la anterior
 var listos: Array[int] = [] ## Clientes que ya cargaron el mapa
+var codigo := "" ## Para entrar por internet; vacío si no está abierta
+var aviso_internet := "" ## Por qué no se pudo, o qué está haciendo
+var _hilo: Thread
+var _modem: UPNP ## El que abrió la puerta, para cerrarla al salir
 var _respondedor: PacketPeerUDP
 var _buscador: PacketPeerUDP
 var _pausa_busqueda := 0.0
@@ -70,10 +77,14 @@ func crear_sala() -> String:
 	return ""
 
 
-func unirse(ip: String) -> void:
+## `donde` es una IP o un código de sala.
+func unirse(donde: String) -> void:
 	salir()
+	var ip := donde
+	if not ip.contains("."):
+		ip = ip_de(donde)
 	if not ip.strip_edges().is_valid_ip_address():
-		_fallar.call_deferred("Esa IP no es válida")
+		_fallar.call_deferred("Ese código o IP no es válido")
 		return
 	var par := ENetMultiplayerPeer.new()
 	if par.create_client(ip.strip_edges(), PUERTO) != OK:
@@ -81,7 +92,7 @@ func unirse(ip: String) -> void:
 		return
 	multiplayer.multiplayer_peer = par
 	activa = true
-	_espera_conexion = 6.0
+	_espera_conexion = 6.0 if _es_local(ip) else 12.0
 
 
 func salir() -> void:
@@ -97,6 +108,7 @@ func salir() -> void:
 	_espera_conexion = 0.0
 	jugadores.clear()
 	listos.clear()
+	_cerrar_internet()
 
 
 func _fallar(motivo: String) -> void:
@@ -187,6 +199,119 @@ func _lista(nueva: Dictionary) -> void:
 	jugadores_cambiaron.emit()
 
 
+# --- Por internet -----------------------------------------------------------------
+# El celular del anfitrión es el servidor. Para que le lleguen conexiones de fuera hay que
+# pedirle al módem que abra el puerto (UPnP). Si el proveedor comparte una misma dirección entre
+# muchos clientes (CGNAT, lo normal en datos móviles), no hay forma de recibirlas.
+
+func abrir_internet() -> void:
+	if not activa or not multiplayer.is_server() or codigo != "" or (_hilo and _hilo.is_alive()):
+		return
+	if _hilo:
+		_hilo.wait_to_finish()
+	aviso_internet = "Pidiéndole permiso al módem..."
+	internet_cambio.emit()
+	_hilo = Thread.new()
+	_hilo.start(_pedir_puerto)
+
+
+## Corre aparte: tarda varios segundos.
+func _pedir_puerto() -> void:
+	var u := UPNP.new()
+	var ip := ""
+	var motivo := ""
+	if u.discover(2500, 2) != UPNP.UPNP_RESULT_SUCCESS or u.get_gateway() == null or not u.get_gateway().is_valid_gateway():
+		motivo = "Tu módem no contestó. Necesitas Wi-Fi y que tenga UPnP activado"
+	elif u.add_port_mapping(PUERTO, PUERTO, "Ultima Fogata", "UDP", 0) != UPNP.UPNP_RESULT_SUCCESS:
+		motivo = "Tu módem no dejó abrir la sala"
+	else:
+		ip = u.query_external_address()
+		if not ip.is_valid_ip_address() or ip.contains(":") or _es_local(ip):
+			u.delete_port_mapping(PUERTO, "UDP")
+			motivo = "Tu proveedor de internet no deja recibir conexiones"
+			ip = ""
+	_puerto_listo.call_deferred(u, ip, motivo)
+
+
+func _puerto_listo(u: UPNP, ip: String, motivo: String) -> void:
+	if _hilo:
+		_hilo.wait_to_finish()
+		_hilo = null
+	if ip != "" and not (activa and multiplayer.is_server()):
+		u.delete_port_mapping(PUERTO, "UDP") # Ya cerró la sala
+		return
+	aviso_internet = motivo
+	if ip != "":
+		_modem = u
+		codigo = codigo_de(ip)
+	internet_cambio.emit()
+
+
+func _cerrar_internet() -> void:
+	codigo = ""
+	aviso_internet = ""
+	if _modem:
+		var u := _modem
+		_modem = null
+		WorkerThreadPool.add_task(func() -> void: u.delete_port_mapping(PUERTO, "UDP"))
+
+
+## Direcciones que solo sirven dentro de una red (o que el proveedor comparte entre clientes).
+func _es_local(d: String) -> bool:
+	var p := d.split(".")
+	return d.begins_with("192.168.") or d.begins_with("10.") or d.begins_with("127.") or _es_172_privada(d) or (p.size() == 4 and p[0] == "100" and int(p[1]) >= 64 and int(p[1]) <= 127)
+
+
+## La IP como siete letras fáciles de dictar, con dígito de control.
+func codigo_de(ip: String) -> String:
+	var n := 0
+	for parte in ip.split("."):
+		n = n * 256 + int(parte)
+	n = n * 8 + _control(n)
+	var res := ""
+	for i in 7:
+		res = LETRAS[n % 32] + res
+		n /= 32
+	return res.left(3) + "-" + res.substr(3)
+
+
+## Devuelve "" si el código no es válido.
+func ip_de(texto: String) -> String:
+	var limpio := texto.to_upper().replace("-", "").replace(" ", "")
+	if limpio.length() != 7:
+		return ""
+	var n := 0
+	for c in limpio:
+		var v := LETRAS.find(c)
+		if v < 0:
+			return ""
+		n = n * 32 + v
+	var ip := n / 8
+	if n % 8 != _control(ip):
+		return ""
+	return "%d.%d.%d.%d" % [ip >> 24 & 255, ip >> 16 & 255, ip >> 8 & 255, ip & 255]
+
+
+func _control(n: int) -> int:
+	return (n % 7 + n / 1000 % 7) % 8
+
+
+## Dirección de una VPN como Tailscale o ZeroTier, si hay una: también sirve para jugar de lejos.
+func ip_vpn() -> String:
+	for tarjeta in IP.get_local_interfaces():
+		var nombre_t := String(tarjeta.name).to_lower()
+		if nombre_t.begins_with("tun") or nombre_t.begins_with("zt") or nombre_t.begins_with("tailscale"):
+			for d: String in tarjeta.addresses:
+				if d.is_valid_ip_address() and not d.contains(":"):
+					return d
+	return ""
+
+
+func _exit_tree() -> void:
+	if _hilo:
+		_hilo.wait_to_finish()
+
+
 # --- Empezar la partida ---------------------------------------------------------
 
 ## Solo el anfitrión. Sirve también para "Otra partida".
@@ -273,7 +398,7 @@ func _process(delta: float) -> void:
 	if _espera_conexion > 0.0:
 		_espera_conexion -= delta
 		if _espera_conexion <= 0.0:
-			_fallar("No hubo respuesta. ¿Están en el mismo Wi-Fi?")
+			_fallar("No hubo respuesta. Revisa el código o el Wi-Fi")
 	if _respondedor:
 		_contestar()
 	if _buscador:

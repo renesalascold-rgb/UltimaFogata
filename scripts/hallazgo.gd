@@ -13,6 +13,9 @@ var contenido := {} ## {"c": "arma", "id", "usos"}, {"c": "recurso", "id", "n"} 
 var marca := false ## Sale en el mapa con una estrella
 var dia := 1 ## Cuándo apareció
 var progreso := 0.0
+var movido := false ## Carrito que alguien ya empujó
+var empujado := 0.0 ## Segundos que lleva recibiendo empuje
+var _meta := Vector2.INF
 var _t := randf() * 5.0
 var _sprite := Sprite2D.new()
 var _premio := Sprite2D.new()
@@ -35,11 +38,19 @@ func leer(f: Dictionary) -> void:
 	contenido = f.contenido
 	marca = f.marca
 	dia = int(f.dia)
-	position = Mundo.centro(celda)
+	movido = f.get("movido", false)
+	position = Vector2(f.px, f.py) if movido else Mundo.centro(celda)
+	_meta = Vector2.INF
 
 
 func ficha() -> Dictionary:
-	return { "id": id, "tipo": tipo, "x": celda.x, "y": celda.y, "abierto": abierto, "contenido": contenido, "marca": marca, "dia": dia }
+	return { "id": id, "tipo": tipo, "x": celda.x, "y": celda.y, "abierto": abierto, "contenido": contenido, "marca": marca, "dia": dia, "movido": movido, "px": position.x, "py": position.y }
+
+
+## Clientes: el carrito va rodando hacia donde dice el anfitrión.
+func ir_a(pos: Vector2) -> void:
+	_meta = pos
+	movido = true
 
 
 func toques() -> int:
@@ -105,6 +116,9 @@ func sacudir() -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
+	if _meta.is_finite():
+		position = position.lerp(_meta, 1.0 - exp(-12.0 * delta))
+		celda = Mundo.a_celda(position)
 	progreso = maxf(progreso - delta * 0.4, 0.0)
 	var d := mundo.jugador.position.distance_to(position)
 	_texto.visible = d < 30.0 and _texto.text != ""
@@ -113,7 +127,7 @@ func _process(delta: float) -> void:
 		_texto.position = Vector2(-60, -36 if tipo != "carrito" else -40)
 		if agua():
 			var p := mundo.hallazgos.precio(mundo.jugador)
-			_texto.text = "%s: %s\n%d chatarra + %d comida" % [agua().nombre, agua().descripcion, p.chatarra, p.comida]
+			_texto.text = "%s: %s\n%d chatarra + %d comida" % [agua().nombre, agua().descripcion, p.chatarra, p.comida] if fmod(_t, 6.0) < 4.2 else "Camina contra el carrito\npara empujarlo a tu base"
 			_texto.size.x = 170
 			_texto.position.x = -85
 	if _premio.visible:

@@ -1,0 +1,29 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/datos/datos_zombie.gd" id="1"]
+[ext_resource type="Texture2D" path="res://arte/titan.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+textura = ExtResource("2")
+id = "titan"
+nombre = "Titán"
+vida = 190
+velocidad = 13.0
+dano = 13
+dano_estructura = 20
+pausa_ataque = 1.8
+desde_noche = 5
+peso = 0.0
+costo_muro = 1.0
+radio = 12.0
+alcance = 26.0
+empujable = 0.0
+jefe = true
+especial = "pisoton"
+especial_cada = 6.0
+especial_alcance = 50.0
+especial_radio = 46.0
+especial_dano = 9
+especial_dano_estructura = 9
+color = Color(0.784, 0.690, 0.533, 1)

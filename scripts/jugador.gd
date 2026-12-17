@@ -34,12 +34,18 @@ var armas: Array[Dictionary] = [] ## Hasta dos encontradas: {"c": "arma", "id", 
 var activa := 0 ## 0 = bate, 1 o 2 = arma encontrada
 var aguas: Array[String] = [] ## Mejoras compradas; se pierden al caer
 var mascota := {} ## {"id", "usos"} o vacío
+var racha := 0 ## Zombies eliminados hacia el siguiente ataque aéreo
+var cazas := 0 ## Ataques aéreos guardados
 var pausa_mascota := 0.0 ## Espera para volver a usarla
 var escudo := 0.0 ## Segundos sin recibir daño
+var vehiculo: Vehiculo ## Donde va montado, o null
+var aturdido := 0.0 ## Segundos en el suelo tras caerse de la bici
+var empuja := Vector2.ZERO ## Hacia dónde camina; sirve para empujar carritos
 var renace := 0.0 ## Segundos para levantarse solo (café de olla)
 var muerto: bool: ## Caído o fuera: no puede actuar y los zombies lo ignoran
 	get: return estado != Estado.ACTIVO
 var _dir := Vector2.DOWN
+var _dir_golpe := Vector2.DOWN ## Al manejar se puede golpear hacia otro lado
 var _anim := 0.0
 var _pausa_golpe := 0.0
 var _t_golpe := 0.0 ## Lo que dura el dibujo del golpe
@@ -62,6 +68,7 @@ func _ready() -> void:
 	if color > 0:
 		sprite.texture = load("res://arte/jugador_%d.png" % (color + 1))
 	_red_pos = position
+	$Forma.shape = $Forma.shape.duplicate() # Cambia de tamaño al subirse al camión
 	move_child(arma, sprite.get_index()) # Encima del cuerpo, salvo cuando mira hacia arriba
 	_destello.texture = luz.texture
 	_destello.texture_scale = 0.45
@@ -98,7 +105,7 @@ func tope_vida() -> float:
 
 
 func equipo() -> Dictionary:
-	return { "armas": armas, "activa": activa, "aguas": aguas, "mascota": mascota }
+	return { "armas": armas, "activa": activa, "aguas": aguas, "mascota": mascota, "racha": racha, "cazas": cazas }
 
 
 ## Copia armas y aguas: clientes, quien vuelve a entrar y partidas guardadas.
@@ -113,6 +120,11 @@ func imponer_equipo(e: Dictionary) -> void:
 	for x in e.get("aguas", []):
 		if mundo.aguas.has(x):
 			aguas.append(x)
+	racha = int(e.get("racha", 0))
+	cazas = int(e.get("cazas", 0))
+	if es_local:
+		Juego.racha = racha
+		Juego.cazas = cazas
 	var antes_m: String = mascota.get("id", "")
 	mascota = {}
 	var m: Dictionary = e.get("mascota", {})
@@ -132,6 +144,7 @@ func _physics_process(delta: float) -> void:
 	_t_golpe = maxf(_t_golpe - delta, 0.0)
 	_pausa_nada = maxf(_pausa_nada - delta, 0.0)
 	pausa_mascota = maxf(pausa_mascota - delta, 0.0)
+	aturdido = maxf(aturdido - delta, 0.0)
 	if escudo > 0.0:
 		escudo = maxf(escudo - delta, 0.0)
 		queue_redraw()
@@ -145,13 +158,19 @@ func _physics_process(delta: float) -> void:
 			if _pausa_red <= 0.0:
 				_pausa_red = Canal.PAUSA_POSICION
 				Canal.mandar_posicion(position, _dir, andar.length() > 0.1)
-	else:
+	elif vehiculo == null or maneja():
 		# Suaviza entre una posición recibida y la siguiente.
 		if position.distance_to(_red_pos) > 60.0:
 			position = _red_pos
 		position = position.lerp(_red_pos, 1.0 - exp(-16.0 * delta))
 		andar = _dir if _red_mueve and not muerto else Vector2.ZERO
-	con_frio = mundo.es_noche() and not muerto and mundo.fogata_cercana(position, radio_calor) == null
+	if vehiculo and not maneja():
+		position = vehiculo.position # De pasajero
+		_red_pos = position
+		andar = Vector2.ZERO
+	if not es_local:
+		empuja = andar
+	con_frio = mundo.es_noche() and not muerto and not (vehiculo and vehiculo.datos.resistencia > 0.0) and mundo.fogata_cercana(position, radio_calor) == null
 	if mundo.es_servidor:
 		_necesidades(delta)
 	_animar(delta, andar)
@@ -161,10 +180,29 @@ func _controlar(delta: float) -> Vector2:
 	var d := mover
 	if d == Vector2.ZERO:
 		d = Input.get_vector("izquierda", "derecha", "arriba", "abajo")
-	velocity = d.limit_length() * velocidad * (1.25 if aguas.has("horchata") else 1.0) + _empuje
+	if aturdido > 0.0:
+		d = Vector2.ZERO
+	empuja = d
+	if vehiculo and not maneja():
+		velocity = Vector2.ZERO
+	elif vehiculo:
+		# Con inercia: arranca y frena poco a poco.
+		var meta := d.limit_length() * vehiculo.tope()
+		velocity = velocity.move_toward(meta, vehiculo.datos.aceleracion * (1.8 if d == Vector2.ZERO else 1.0) * delta)
+		move_and_slide()
+		if velocity.length() > 6.0:
+			_dir = velocity.normalized()
+	else:
+		velocity = d.limit_length() * velocidad * (1.25 if aguas.has("horchata") else 1.0)
+		var carro := mundo.hallazgos.empujado(self)
+		if carro:
+			velocity = d.normalized() * mundo.hallazgos.paso_carrito if mundo.hallazgos.cabe(carro, d) else Vector2.ZERO
+		velocity += _empuje
+		move_and_slide()
 	_empuje = _empuje.move_toward(Vector2.ZERO, 600.0 * delta)
-	move_and_slide()
 	_pausa_accion = maxf(_pausa_accion - delta, 0.0)
+	if aturdido > 0.0:
+		return Vector2.ZERO
 	if (quiere_atacar or Input.is_action_pressed("atacar")) and _pausa_golpe <= 0.0:
 		golpear()
 	elif not (quiere_interactuar or Input.is_action_pressed("interactuar")):
@@ -174,6 +212,40 @@ func _controlar(delta: float) -> Vector2:
 		mundo.interactuar(not _sostenido)
 		_sostenido = true
 	return d
+
+
+func maneja() -> bool:
+	return vehiculo != null and vehiculo.conductor() == self
+
+
+func subirse(v: Vehiculo) -> void:
+	vehiculo = v
+	velocity = Vector2.ZERO
+	_empuje = Vector2.ZERO
+	position = v.position
+	_red_pos = position
+	if maneja():
+		($Forma.shape as CircleShape2D).radius = v.datos.radio
+		_dir = v.rumbo
+	if es_local and mundo.hud:
+		mundo.hud.subio(v)
+
+
+func bajarse() -> void:
+	var v := vehiculo
+	vehiculo = null
+	velocity = Vector2.ZERO
+	($Forma.shape as CircleShape2D).radius = 4.5
+	position = mundo.vehiculos.salida(v)
+	_red_pos = position
+	sprite.show()
+
+
+## Se cayó de la bici: queda en el suelo un momento.
+func ver_caida() -> void:
+	aturdido = mundo.vehiculos.segundos_caida
+	if es_local:
+		mundo.sacudir(5.0)
 
 
 func recibir_posicion(pos: Vector2, dir: Vector2, mueve: bool) -> void:
@@ -230,6 +302,10 @@ func alimentar(llena: float, cura: float) -> void:
 func recibir_dano(cantidad: int, dir: Vector2) -> void:
 	if muerto or escudo > 0.0:
 		return
+	if vehiculo and vehiculo.datos.resistencia > 0.0:
+		# Dentro del camión los golpes los aguanta la lámina.
+		mundo.vehiculos.desgastar(vehiculo, cantidad * vehiculo.datos.resistencia)
+		return
 	vida -= cantidad
 	ver_herida(dir)
 	Canal.herida(id, dir)
@@ -246,6 +322,7 @@ func _caer() -> void:
 	if not aguas.is_empty():
 		aguas.clear()
 		avisar_equipo()
+	mundo.vehiculos.bajar(self)
 	estado = Estado.CAIDO
 	Canal.efecto("muerte", position)
 	mundo.revisar_derrota()
@@ -360,10 +437,24 @@ func ver_herida(dir: Vector2) -> void:
 
 
 func golpear() -> void:
+	if vehiculo:
+		var que := vehiculo.accion(self)
+		if que == "claxon":
+			_pausa_golpe = 0.9
+			Canal.pedir("claxon")
+			return
+		if que == "":
+			_pausa_golpe = 0.1
+			if _pausa_nada <= 0.0:
+				_pausa_nada = 1.5
+				mundo.texto_flotante(position, "Desde aquí, solo armas de fuego", Interfaz.CLARO)
+			return
 	# Apuntado automático: el zombie más cercano al alcance del arma.
 	var a := arma_actual()
 	var z := mundo.combate.blanco(self, a)
-	if z:
+	if z and maneja():
+		pass # Se apunta sin cambiar de rumbo
+	elif z:
 		_dir = position.direction_to(z.position)
 	elif not a.es_cuerpo():
 		# Sin nadie a la vista no se gasta un tiro.
@@ -372,12 +463,15 @@ func golpear() -> void:
 			_pausa_nada = 1.5
 			mundo.texto_flotante(position, "Nada a la vista", Interfaz.CLARO)
 		return
-	mostrar_golpe(_dir)
-	Canal.pedir("golpe", [_dir])
+	var hacia := position.direction_to(z.position) if z else _dir
+	mostrar_golpe(hacia)
+	Canal.pedir("golpe", [hacia])
 
 
 func mostrar_golpe(dir: Vector2) -> void:
-	_dir = dir
+	if not maneja():
+		_dir = dir
+	_dir_golpe = dir
 	var a := arma_actual()
 	_pausa_golpe = a.pausa * (0.7 if aguas.has("tamarindo") else 1.0)
 	_t_golpe = minf(0.24, _pausa_golpe)
@@ -402,6 +496,18 @@ func _fila() -> int:
 
 func _animar(delta: float, d: Vector2) -> void:
 	sprite.self_modulate.a = 0.35 if estado == Estado.FUERA else 1.0
+	var sube := Vector2.ZERO
+	if vehiculo:
+		sprite.visible = vehiculo.datos.alto > 0.0
+		sube = Vector2(0, -vehiculo.datos.alto)
+		if not maneja():
+			sube -= vehiculo.rumbo.normalized() * 6.0 # El copiloto va atrás
+		d = Vector2.ZERO
+	sprite.position = sube
+	if aturdido > 0.0 and not muerto:
+		sprite.frame = _fila() * 11 + 10
+		arma.hide()
+		return
 	if muerto:
 		if _anim < 100.0:
 			_anim = 100.0
@@ -423,13 +529,16 @@ func _animar(delta: float, d: Vector2) -> void:
 	else:
 		_anim = 0.0
 	sprite.flip_h = _dir.x < 0.0 and _fila() == 2
+	if vehiculo and not sprite.visible:
+		arma.hide()
+		return
 	if golpeando:
 		var t := 1.0 - _t_golpe / 0.24
 		sprite.frame = _fila() * 11 + 4 + mini(int(t * 3.0), 2)
 		arma.visible = true
 		arma.flip_v = false
-		arma.rotation = _dir.angle() + lerpf(-1.3, 1.3, t)
-		arma.position = Vector2(0, -4) + Vector2.from_angle(arma.rotation) * 5.0
+		arma.rotation = _dir_golpe.angle() + lerpf(-1.3, 1.3, t)
+		arma.position = sube + Vector2(0, -4) + Vector2.from_angle(arma.rotation) * 5.0
 		arma.show_behind_parent = _dir.y < -0.5
 	else:
 		sprite.frame = _fila() * 11 + int(_anim) % 4
@@ -438,5 +547,5 @@ func _animar(delta: float, d: Vector2) -> void:
 		if arma.visible:
 			arma.rotation = snappedf(_dir.angle(), PI / 8.0)
 			arma.flip_v = _dir.x < -0.1
-			arma.position = Vector2(0, -2) + _dir.normalized() * (3.0 - _t_golpe * 14.0)
+			arma.position = sube + Vector2(0, -2) + _dir.normalized() * (3.0 - _t_golpe * 14.0)
 			arma.show_behind_parent = _dir.y < -0.5

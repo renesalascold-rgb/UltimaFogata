@@ -1,0 +1,24 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/datos/datos_zombie.gd" id="1"]
+[ext_resource type="Texture2D" path="res://arte/escupidor.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+textura = ExtResource("2")
+id = "escupidor"
+nombre = "Escupidor"
+vida = 14
+velocidad = 20.0
+dano = 5
+dano_estructura = 3
+pausa_ataque = 1.1
+desde_noche = 5
+peso = 0.35
+costo_muro = 6.0
+especial = "escupe"
+especial_cada = 3.8
+especial_alcance = 100.0
+especial_radio = 15.0
+especial_dano = 5
+especial_dano_estructura = 4

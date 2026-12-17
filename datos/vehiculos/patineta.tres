@@ -1,0 +1,19 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/datos/datos_vehiculo.gd" id="1"]
+[ext_resource type="Texture2D" path="res://arte/vehiculo_patineta.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+textura = ExtResource("2")
+id = "patineta"
+nombre = "Patineta"
+descripcion = "Vuela en la calle. Si chocas con un zombie, te caes"
+icono = "patineta"
+cuantos = 3
+velocidad = 112.0
+fuera_de_calle = 0.6
+aceleracion = 170.0
+asientos = 1
+alto = 3.0
+sonido = "patineta"

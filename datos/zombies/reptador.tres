@@ -1,0 +1,18 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/datos/datos_zombie.gd" id="1"]
+[ext_resource type="Texture2D" path="res://arte/reptador.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+textura = ExtResource("2")
+id = "reptador"
+nombre = "Reptador"
+vida = 8
+velocidad = 34.0
+dano = 4
+dano_estructura = 2
+pausa_ataque = 0.8
+desde_noche = 2
+peso = 1.0
+costo_muro = 40.0

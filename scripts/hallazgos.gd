@@ -9,6 +9,8 @@ class_name Hallazgos extends Node
 @export var precio_extra := 4 ## Por cada agua que ya traes
 @export var precio_comida := 3
 @export var maximo_aguas := 4
+@export var paso_carrito := 20.0 ## Velocidad al empujar un carrito; a pie son 62
+@export var radio_base := 170.0 ## Un carrito empujado hasta aquí de una fogata se queda
 ## Probabilidad de cada rareza (común, rara, mágica, espacial) según el peligro de la zona (0 a 4)
 @export var rarezas: Array[PackedFloat32Array] = [
 	PackedFloat32Array([90, 10, 0, 0]), PackedFloat32Array([70, 28, 2, 0]), PackedFloat32Array([45, 45, 10, 0]),
@@ -48,6 +50,8 @@ func precio(j: Jugador) -> Dictionary:
 func amanecer(dia: int) -> void:
 	for h: Hallazgo in lista.values():
 		var vacio := h.abierto and h.arma() == null
+		if h.tipo == "carrito" and _se_queda(h, dia):
+			continue
 		if h.tipo == "carrito" or vacio or dia - h.dia >= { "crater": 3, "mascota": 4 }.get(h.tipo, 2):
 			quitar(h)
 	if dia == 1:
@@ -108,6 +112,9 @@ func _rumor(dia: int) -> void:
 
 func _poner_carritos(dia: int) -> void:
 	var tipos := mundo.aguas.keys()
+	for h: Hallazgo in lista.values():
+		if h.tipo == "carrito":
+			tipos.erase(h.contenido.id)
 	tipos.shuffle()
 	for id in tipos.slice(0, carritos):
 		for i in 20:
@@ -115,6 +122,83 @@ func _poner_carritos(dia: int) -> void:
 			if c.x >= 0:
 				poner("carrito", c, { "c": "agua", "id": id }, dia)
 				break
+
+
+# --- Empujar carritos -----------------------------------------------------------------
+
+## Los que llevaron a la base se quedan; los que dejaron a medio camino, un día más.
+func _se_queda(h: Hallazgo, dia: int) -> bool:
+	return h.movido and (mundo.fogata_cercana(h.position, radio_base) != null or dia - h.dia < 2)
+
+
+## El carrito contra el que está caminando, o null.
+func empujado(j: Jugador) -> Hallazgo:
+	if j.vehiculo or j.muerto or j.empuja.length() < 0.3:
+		return null
+	for h: Hallazgo in lista.values():
+		if h.tipo == "carrito":
+			var hacia := h.position - j.position
+			if hacia.length() < 15.0 and hacia.normalized().dot(j.empuja.normalized()) > 0.65:
+				return h
+	return null
+
+
+func _pisable(x: float, y: float) -> bool:
+	if not mundo.solido_en(x, y):
+		return true
+	var e := mundo.estructura_bloquea(Vector2i(int(x) >> 4, int(y) >> 4))
+	return e != null and e.datos.es_puerta # Por la puerta sí pasa
+
+
+## ¿Hay lugar para que avance hacia ese lado?
+func cabe(h: Hallazgo, dir: Vector2) -> bool:
+	return _avance(h, dir.normalized()) != Vector2.ZERO
+
+
+func _avance(h: Hallazgo, paso: Vector2) -> Vector2:
+	var p := h.position
+	var r := 5.0
+	if paso.x != 0.0:
+		var x := p.x + paso.x + signf(paso.x) * r
+		if not (_pisable(x, p.y - r) and _pisable(x, p.y + r)):
+			paso.x = 0.0
+	if paso.y != 0.0:
+		var y := p.y + paso.y + signf(paso.y) * r
+		if not (_pisable(p.x + paso.x - r, y) and _pisable(p.x + paso.x + r, y)):
+			paso.y = 0.0
+	return paso
+
+
+var _pausa_carritos := 0.0
+func _physics_process(delta: float) -> void:
+	if mundo == null or not mundo.es_servidor:
+		return
+	_pausa_carritos -= delta
+	var tocados := {}
+	for j in mundo.activos():
+		var h := empujado(j)
+		if h == null:
+			continue
+		tocados[h] = true
+		h.empujado += delta
+		if h.empujado < 0.2:
+			continue # Pegarle de paso no lo mueve
+		var paso := _avance(h, j.empuja.normalized() * paso_carrito * delta)
+		if paso != Vector2.ZERO:
+			h.position += paso
+			h.movido = true
+			h.dia = mundo.ciclo.numero
+			h.celda = Mundo.a_celda(h.position)
+			if _pausa_carritos <= 0.0:
+				_pausa_carritos = 0.08
+				Canal.carrito(h.id, h.position)
+				if int(h.position.x + h.position.y) % 6 == 0:
+					Canal.efecto("paso", h.position)
+	for h: Hallazgo in lista.values():
+		if h.empujado > 0.0 and not tocados.has(h):
+			h.empujado = 0.0
+			if h.movido:
+				avisar(h) # Posición final, sin falta
 
 
 func anochecer(noche: int) -> void:
@@ -196,7 +280,7 @@ func _buscar_lugar(r: Rect2i, lejos: float, abierta := false) -> Vector2i:
 		elif mundo.mapa.letra(c) in "_kc":
 			tapado += 1.5 # Dentro de los edificios se esconde mejor
 		tapado += randf()
-		if tapado > puntos and not (mundo.rutas["caminante"] as AStarGrid2D).get_id_path(mundo.mapa.inicio, c).is_empty():
+		if tapado > puntos and mundo.alcanzable(c):
 			puntos = tapado
 			mejor = c
 	return mejor

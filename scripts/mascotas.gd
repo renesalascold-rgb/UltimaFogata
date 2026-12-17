@@ -116,7 +116,9 @@ func _physics_process(delta: float) -> void:
 	for p in _poderes.duplicate():
 		p.t += delta
 		if is_instance_valid(p.j):
+			mundo.autor = p.j
 			_aplicar(p)
+			mundo.autor = null
 		if p.t >= p.dura:
 			_poderes.erase(p)
 			if is_instance_valid(p.j) and int(p.j.mascota.get("usos", 1)) <= 0:

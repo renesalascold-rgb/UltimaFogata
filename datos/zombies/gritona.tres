@@ -1,0 +1,23 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/datos/datos_zombie.gd" id="1"]
+[ext_resource type="Texture2D" path="res://arte/gritona.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+textura = ExtResource("2")
+id = "gritona"
+nombre = "Gritona"
+vida = 18
+velocidad = 26.0
+dano = 4
+dano_estructura = 2
+pausa_ataque = 1.0
+desde_noche = 6
+peso = 0.22
+costo_muro = 40.0
+especial = "grita"
+especial_cada = 8.0
+especial_alcance = 170.0
+especial_radio = 120.0
+color = Color(0.784, 0.769, 0.831, 1)

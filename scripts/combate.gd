@@ -6,6 +6,7 @@ const DURA_AGUJERO := 2.4
 
 var mundo: Mundo
 var _agujeros: Array[Dictionary] = [] ## {pos, queda, arma}
+var _malos: Array[Dictionary] = [] ## Lo que tiran los zombies: {pos, falta, datos}
 var _vuelos: Array[Dictionary] = [] ## Proyectiles en camino: {pos, falta, arma}
 
 
@@ -18,7 +19,7 @@ func blanco(j: Jugador, arma: DatosArma) -> Zombie:
 	for z in mundo.zombies:
 		if not z.vivo():
 			continue
-		var d := z.position.distance_to(j.position)
+		var d := z.position.distance_to(j.position) - z.datos.radio
 		if d < dist and (arma.es_cuerpo() or hay_linea(j.position, z.position)):
 			dist = d
 			mejor = z
@@ -48,11 +49,13 @@ func atacar(j: Jugador, dir: Vector2) -> void:
 	var arma := j.arma_actual()
 	dir = dir.normalized() if dir != Vector2.ZERO else Vector2.DOWN
 	var acerto := false
+	mundo.autor = j
 	match arma.tipo:
 		"cuerpo": acerto = _golpe(j, arma, dir)
 		"bala": _balas(j, arma, dir)
 		"haz": _haz(j, arma, dir)
 		"orbe", "vacio": _lanzar(j, arma, dir)
+	mundo.autor = null
 	mundo.ver_golpe(j, dir, acerto)
 	Canal.golpe(j.id, dir, acerto)
 	if arma.ruido > 0.0:
@@ -149,7 +152,7 @@ func _lanzar(j: Jugador, arma: DatosArma, dir: Vector2) -> void:
 	if not tocados.is_empty():
 		fin = tocados[0].position
 	var tiempo := maxf(j.position.distance_to(fin) / arma.velocidad, 0.04)
-	_vuelos.append({ "pos": fin, "falta": tiempo, "arma": arma })
+	_vuelos.append({ "pos": fin, "falta": tiempo, "arma": arma, "de": j })
 	_mostrar("orbe", [_boca(j, dir), fin + Vector2(0, -4)], arma, tiempo)
 
 
@@ -161,18 +164,27 @@ func _physics_process(delta: float) -> void:
 		if v.falta > 0.0:
 			continue
 		_vuelos.erase(v)
+		mundo.autor = v.de if is_instance_valid(v.de) else null
 		if v.arma.tipo == "vacio":
-			_agujeros.append({ "pos": v.pos, "queda": DURA_AGUJERO, "arma": v.arma })
+			_agujeros.append({ "pos": v.pos, "queda": DURA_AGUJERO, "arma": v.arma, "de": v.de })
 			_mostrar("agujero", [v.pos], v.arma, DURA_AGUJERO, v.arma.radio, "vacio")
 		else:
 			_estallar(v.pos, v.arma)
+		mundo.autor = null
+	for v in _malos.duplicate():
+		v.falta -= delta
+		if v.falta <= 0.0:
+			_malos.erase(v)
+			_caer_encima(v.pos, v.datos)
 	for a in _agujeros.duplicate():
 		a.queda -= delta
 		for z in _cerca(a.pos, a.arma.radio):
 			z.jalar(a.pos, 75.0)
 		if a.queda <= 0.0:
 			_agujeros.erase(a)
+			mundo.autor = a.de if is_instance_valid(a.de) else null
 			_estallar(a.pos, a.arma)
+			mundo.autor = null
 
 
 func _estallar(pos: Vector2, arma: DatosArma) -> void:
@@ -189,10 +201,61 @@ func _herir(z: Zombie, dano: int, empuje: Vector2, efecto: String) -> void:
 	z.recibir_dano(dano, empuje)
 
 
+# --- Ataques de los zombies (solo en el anfitrión) ------------------------------------------
+
+## Escupitajo o chatarra: cae donde estaba el jugador, así que se puede esquivar.
+func arrojar(z: Zombie, meta: Vector2) -> void:
+	var boca := z.position + Vector2(0, -8.0 - z.datos.radio)
+	if z.datos.especial == "escupe":
+		# Los muros detienen el escupitajo; la chatarra de los titanes pasa por arriba.
+		var pasos := ceili(z.position.distance_to(meta) / 6.0)
+		for i in range(1, pasos):
+			var p := z.position.lerp(meta, float(i) / pasos)
+			if mundo.estructura_bloquea(Mundo.a_celda(p)):
+				meta = p
+				break
+	var tiempo := maxf(z.position.distance_to(meta) / 110.0, 0.35)
+	_malos.append({ "pos": meta, "falta": tiempo, "datos": z.datos })
+	mostrar_color("orbe", [boca, meta], z.datos.color, tiempo, 0.0, "escupe")
+	mostrar_color("marca", [meta], z.datos.color, tiempo, z.datos.especial_radio, "")
+
+
+func pisoton(z: Zombie) -> void:
+	_caer_encima(z.position, z.datos)
+	mostrar_color("onda", [z.position], z.datos.color, 0.5, z.datos.especial_radio, "pisoton")
+
+
+## Un Gordo revienta: lastima a todos, también a los demás zombies.
+func reventar(z: Zombie) -> void:
+	_caer_encima(z.position, z.datos)
+	mundo.autor = z.autor if is_instance_valid(z.autor) else null
+	for otro in _cerca(z.position, z.datos.especial_radio):
+		otro.recibir_dano(mundo.ciclo.vida_de(z.datos.especial_dano * 2), z.position.direction_to(otro.position) * 200.0)
+	mundo.autor = null
+	Canal.efecto("revienta", z.position, "¡Plop!", z.datos.color)
+
+
+func _caer_encima(pos: Vector2, d: DatosZombie) -> void:
+	var fuerza := mundo.ciclo.fuerza()
+	for j in mundo.activos():
+		if j.position.distance_to(pos) <= d.especial_radio + 3.0:
+			j.recibir_dano(roundi(d.especial_dano * fuerza), pos.direction_to(j.position))
+	for e: Estructura in mundo.estructuras.values():
+		if e.position.distance_to(pos) <= d.especial_radio + 6.0:
+			e.recibir_dano(roundi(d.especial_dano_estructura * fuerza))
+	mostrar_color("explosion", [pos], d.color, 0.35, d.especial_radio, "plaf" if d.especial == "escupe" else "explosion")
+
+
+func mostrar_color(clase: String, pts: Array, color: Color, tiempo: float, radio: float, sonido: String) -> void:
+	var lista := PackedVector2Array(pts)
+	ver(clase, lista, color, tiempo, radio, sonido)
+	Canal.disparo(clase, lista, color, tiempo, radio, sonido)
+
+
 func _cerca(p: Vector2, radio: float) -> Array[Zombie]:
 	var res: Array[Zombie] = []
 	for z in mundo.zombies:
-		if z.vivo() and z.position.distance_to(p) <= radio:
+		if z.vivo() and z.position.distance_to(p) <= radio + z.datos.radio:
 			res.append(z)
 	return res
 
@@ -201,7 +264,7 @@ func _cerca(p: Vector2, radio: float) -> Array[Zombie]:
 func _en_linea(a: Vector2, b: Vector2, ancho: float) -> Array[Zombie]:
 	var res: Array[Zombie] = []
 	for z in mundo.zombies:
-		if z.vivo() and Geometry2D.get_closest_point_to_segment(z.position, a, b).distance_to(z.position) <= ancho:
+		if z.vivo() and Geometry2D.get_closest_point_to_segment(z.position, a, b).distance_to(z.position) <= ancho + z.datos.radio:
 			res.append(z)
 	res.sort_custom(func(x: Zombie, y: Zombie) -> bool: return x.position.distance_squared_to(a) < y.position.distance_squared_to(a))
 	return res

@@ -88,6 +88,12 @@ func orden(codigo: String, datos: Array) -> void:
 			m.jugador.mover = datos[0]
 		"golpear": m.jugador.golpear()
 		"mascota": m.hud.usar_mascota()
+		"ve_vehiculo": r = [m.jugadores[datos[0]].vehiculo.datos.id if m.jugadores[datos[0]].vehiculo else "", m.jugadores[datos[0]].position, m.vehiculos.lista.size()]
+		"caza": m.hud.llamar_caza()
+		"ve_caza":
+			var t := m.zombies.filter(func(z: Zombie) -> bool: return z.datos and z.datos.jefe and z.estado != Zombie.Estado.INACTIVO)
+			r = [m.get_children().any(func(n: Node) -> bool: return n is Caza.Vuelo), t[0].fraccion if not t.is_empty() else -1.0]
+		"ve_carrito": r = m.hallazgos.lista[datos[0]].position
 		"ve_mascota": r = [m.mascotas.nodo(m.jugadores[datos[0]]) != null, m.mascotas.nodo(m.jugadores[datos[0]]) != null and m.mascotas.nodo(m.jugadores[datos[0]]).ocupada(), m.get_children().any(func(n: Node) -> bool: return n is AdiosMascota)]
 		"construir": r = m.construir(m.piezas[datos[0]], datos[1])
 		"interactuar": m.interactuar()
@@ -132,9 +138,17 @@ func resumen() -> Dictionary:
 	var ids := m.jugadores.keys()
 	ids.sort()
 	for id in ids: q[id] = [m.jugadores[id].armas.map(func(x: Dictionary) -> String: return "%s %d" % [x.id, x.usos]), m.jugadores[id].activa, m.jugadores[id].aguas, m.jugadores[id].mascota]
-	return { "dificultad": m.dificultad.id, "hallazgos": hash(h), "nh": h.size(), "equipos": str(q), "estructuras": hash(e), "n": e.size(), "recursos": hash(r), "inventario": m.inventario.duplicate(), "mejoras": m.mejoras.keys(),
+	var vs := m.vehiculos.lista.values().map(func(v: Vehiculo) -> String: return "%d %s %d %s %s" % [v.id, v.datos.id, v.vida, v.visto, v.ocupantes])
+	vs.sort()
+	return { "dificultad": m.dificultad.id, "hallazgos": hash(h), "nh": h.size(), "vehiculos": str(vs), "equipos": str(q), "estructuras": hash(e), "n": e.size(), "recursos": hash(r), "inventario": m.inventario.duplicate(), "mejoras": m.mejoras.keys(),
 		"numero": m.ciclo.numero, "fase": m.ciclo.fase, "zombies": m.zombies_vivos(), "jugadores": j,
 		"capacidad": m.capacidad(), "ventana": m.hud._ventana != null, "estado": m.hud._estado.text }
+
+
+## Sin zombies sueltos: aquí se compara la copia, y salen en momentos distintos.
+func _calmar() -> void:
+	m._pausa_poblar = 1e9
+	for q in m.zombies: q.apagar()
 
 
 func comparar(ids: Array, momento: String) -> void:
@@ -144,7 +158,7 @@ func comparar(ids: Array, momento: String) -> void:
 		var suyo: Variant = await pedir(id, "resumen")
 		if suyo == null: continue
 		var iguales := true
-		for k in ["dificultad", "hallazgos", "nh", "equipos", "estructuras", "n", "recursos", "inventario", "mejoras", "numero", "fase", "zombies", "capacidad"]:
+		for k in ["dificultad", "vehiculos", "hallazgos", "nh", "equipos", "estructuras", "n", "recursos", "inventario", "mejoras", "numero", "fase", "zombies", "capacidad"]:
 			if mio[k] != suyo[k]:
 				iguales = false
 				print("         %s: anfitrión %s, %s %s" % [k, mio[k], Red.nombre_de(id), suyo[k]])
@@ -173,12 +187,17 @@ func anfitrion() -> void:
 	ok(colores.size() == 3, "cada quien con su color")
 	await esperar(0.3)
 	await foto("sala")
+	Red.abrir_internet()
+	ok(await hasta(func() -> bool: return Red._hilo == null, 12.0) and Red.codigo == "" and Red.aviso_internet != "", "sin módem compatible avisa y la sala sigue: \"%s\"" % Red.aviso_internet)
 	Juego.elegir_dificultad("dificil")
 	Red.empezar(false)
 	ok(await hasta(func() -> bool: return m != null and m.jugadores.size() == 3), "los tres aparecen en el mapa")
 	if m == null: return
 	m.ciclo.set_process(false)
-	for z in m.zombies: z.apagar()
+	_calmar()
+	for v in m.vehiculos.lista.values():
+		Canal.vehiculo_quitado(v.id, false)
+		m.vehiculos.borrar(v.id)
 	var ana := id_de("Ana")
 	var beto := id_de("Beto")
 	var base := Mundo.a_celda(m.jugador.position)
@@ -287,7 +306,71 @@ func anfitrion() -> void:
 	await pedir(beto, "mascota")
 	await esperar(2.6)
 	ok(m.jugadores[beto].mascota.is_empty() and (await pedir(ana, "ve_mascota", [beto]))[2], "al acabarse los usos, Ana la ve irse")
-	for q in m.zombies: q.apagar()
+	_calmar()
+
+	print("Vehículos en red")
+	var calle := Mundo.centro(Vector2i(74, 67))
+	await pedir(beto, "mover", [calle])
+	await pedir(ana, "mover", [calle + Vector2(-8, 4)])
+	await esperar(0.4)
+	var moto := m.vehiculos.poner("moto", calle)
+	await esperar(0.3)
+	await pedir(beto, "interactuar")
+	await esperar(0.3)
+	await pedir(ana, "interactuar")
+	await esperar(0.4)
+	ok(moto.ocupantes == ([beto, ana] as Array[int]), "Beto maneja y Ana va de copiloto %s" % [moto.ocupantes])
+	m.jugadores[ana].recibir_arma("revolver", 20)
+	var x1 := moto.position.x
+	await pedir(beto, "caminar", [Vector2.RIGHT])
+	await esperar(1.2)
+	var va: Array = await pedir(ana, "ve_vehiculo", [beto])
+	await pedir(beto, "caminar", [Vector2.ZERO])
+	ok(moto.position.x > x1 + 90.0 and va[0] == "moto", "Ana ve avanzar la moto (%d px)" % (moto.position.x - x1))
+	await esperar(0.8)
+	var pa: Array = await pedir(ana, "ve_vehiculo", [ana])
+	ok(pa[1].distance_to(moto.position) < 6.0, "y viaja con ella (a %d px)" % pa[1].distance_to(moto.position))
+	var zm := m.soltar_zombie(m.tipos_zombie["caminante"], moto.position + Vector2(0, -60), true)
+	await esperar(0.3)
+	await pedir(ana, "golpear")
+	await esperar(0.4)
+	ok(zm.vida < m.ciclo.vida_de(zm.datos.vida) or not zm.vivo(), "Ana dispara desde atrás")
+	await comparar([ana, beto], "Con moto")
+	await pedir(ana, "interactuar")
+	await esperar(0.3)
+	await pedir(beto, "interactuar")
+	await esperar(0.4)
+	ok(moto.ocupantes.is_empty(), "se bajan los dos")
+	m.vehiculos._romper(moto)
+	_calmar()
+	var carro := m.hallazgos.poner("carrito", Vector2i(60, 67), { "c": "agua", "id": "tamarindo" }, 1)
+	await pedir(beto, "mover", [carro.position - Vector2(14, 0)])
+	await esperar(0.4)
+	var x2 := carro.position.x
+	await pedir(beto, "caminar", [Vector2.RIGHT])
+	await esperar(2.0)
+	await pedir(beto, "caminar", [Vector2.ZERO])
+	await esperar(0.6)
+	ok(carro.position.x > x2 + 15.0 and (await pedir(ana, "ve_carrito", [carro.id])).distance_to(carro.position) < 1.0, "Beto empuja un carrito y Ana lo ve (%d px)" % (carro.position.x - x2))
+	await comparar([ana, beto], "Sin moto")
+
+	print("Ataque aéreo y titán en red")
+	_calmar()
+	m.jugadores[beto].cazas = 1
+	m.jugadores[beto].avisar_equipo()
+	var jefe := m.soltar_zombie(m.tipos_zombie["titan"], m.jugadores[beto].position + Vector2(80, 20), true)
+	jefe.paralizar(99.0)
+	for i in 10: m.soltar_zombie(m.tipos_zombie["reptador"], m.jugadores[beto].position + Vector2(-80 + i * 12, 60), true)
+	await esperar(0.3)
+	m.jugadores[beto].escudo = 20.0
+	await pedir(beto, "caza")
+	await esperar(1.6)
+	ok((await pedir(ana, "ve_caza"))[0], "Beto llama al caza y Ana lo ve pasar")
+	await esperar(4.0)
+	var vt: Array = await pedir(ana, "ve_caza")
+	ok(jefe.fraccion < 0.95 and absf(vt[1] - jefe.fraccion) < 0.02, "Ana ve la vida del titán (%d %% y %d %%)" % [vt[1] * 100, jefe.fraccion * 100])
+	ok(m.jugadores[beto].racha >= 8 and m.jugadores[beto].cazas == 0, "los eliminados le cuentan a Beto (%d)" % m.jugadores[beto].racha)
+	_calmar()
 
 	print("Caer y levantarse")
 	await pedir(ana, "mover", [Mundo.centro(base + Vector2i(1, 0))])
@@ -351,7 +434,7 @@ func anfitrion() -> void:
 	await esperar(0.4)
 	ok(m.ciclo.numero == 2 and m.ciclo.fase == Ciclo.Fase.DIA, "cuando todos están listos empieza el día 2")
 	ok(FileAccess.file_exists(Juego.RUTA_PARTIDA_LAN) and not FileAccess.file_exists(Juego.RUTA_PARTIDA), "se guarda aparte de la partida de un jugador")
-	for q in m.zombies: q.apagar()
+	_calmar()
 	await comparar([ana, beto, cris], "Día 2")
 
 	print("Derrota y otra partida")
@@ -366,7 +449,7 @@ func anfitrion() -> void:
 	await esperar(0.5)
 	ok(await hasta(func() -> bool: return m != null and m.jugadores.size() == 4 and m.ciclo.numero == 1 and not m._terminada), "otra partida con los mismos")
 	m.ciclo.set_process(false)
-	for q in m.zombies: q.apagar()
+	_calmar()
 	await comparar([ana, beto, cris], "Segunda partida")
 
 	print("Desconexión")

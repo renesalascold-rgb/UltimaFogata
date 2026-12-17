@@ -6,7 +6,7 @@ Supervivencia zombie en pixel art para Android. Prototipo, etapa 1. Hecho en God
 1. Descarga Godot 4.8 (versión estándar, no .NET) de https://godotengine.org
 2. En Godot: Importar > elige `project.godot` > Importar y editar.
 3. F5 para jugar. En la computadora: WASD o flechas, Espacio golpea, E interactúa,
-   B construye, F come, 1 2 3 cambian de arma, R usa la mascota, Esc pausa. El ratón funciona como un dedo.
+   B construye, F come, 1 2 3 cambian de arma, R usa la mascota, T llama al caza, Esc pausa. El ratón funciona como un dedo.
 
 ## Cambiar cosas sin programar
 | Quiero cambiar | Dónde |
@@ -20,6 +20,8 @@ Supervivencia zombie en pixel art para Android. Prototipo, etapa 1. Hecho en God
 | Armas: daño, alcance, usos, rareza | `datos/armas/*.tres` |
 | Aguas frescas | `datos/aguas/*.tres` |
 | Cuántos escondites, carritos y meteoritos salen | `escenas/mundo.tscn`, nodo Hallazgos |
+| Vehículos: velocidad, aguante, gasolina, cuántos hay | `datos/vehiculos/*.tres` |
+| Zombies necesarios para el ataque aéreo | `escenas/mundo.tscn`, nodo Caza |
 | Mascotas: usos, espera, frases | `datos/mascotas/*.tres` |
 | Cada cuántos zombies sale una mascota | `escenas/mundo.tscn`, nodo Mascotas |
 | Mejoras del banco | `datos/recetas/*.tres` |
@@ -28,10 +30,12 @@ Supervivencia zombie en pixel art para Android. Prototipo, etapa 1. Hecho en God
 | Los dibujos | `arte/*.png`, con el mismo tamaño y acomodo |
 
 ### El mapa
-`datos/mapa.txt` tiene seis partes: `[suelo]` y `[objetos]` (96×72 letras), `[zonas]` (nombre, casillas, peligro de
-0 a 4), `[edificios]` (casillas, pared, techo, letrero), `[accesos]` de la horda e `[inicio]`.
+`datos/mapa.txt` tiene siete partes: `[suelo]` y `[objetos]` (192×136 letras), `[zonas]` (nombre, casillas, peligro de
+0 a 4), `[edificios]` (casillas, pared, techo, letrero), `[vehiculos]` (tipo y casilla donde pueden
+aparecer), `[accesos]` de la horda e `[inicio]`.
 Suelo: `.` pasto, `,` bosque, `:` tierra, `a - |` calle, `z` cruce, `v` banqueta, `q` adoquín, `_` madera, `k` azulejo,
-`c` cemento, `=` cultivo, `H` puente, `~` agua, `#` pared, `W` ventana.
+`c` cemento, `=` cultivo, `H` puente, `~` agua, `#` pared, `W` ventana, `^` roca, `M` maíz alto,
+`s` arena, `o` cancha, `e` estacionamiento, `d` pista.
 Objetos: la letra viene en cada archivo de `datos/recursos/` y `datos/adornos/`. `·` es nada.
 
 Para rehacerlo con código: `herramientas/generar_mapa.py`, que además revisa que todo se pueda alcanzar.
@@ -45,6 +49,12 @@ De 2 a 4 personas en el mismo Wi-Fi, o conectadas a la zona Wi-Fi de uno de los 
 
 Todos necesitan la misma versión. Si el anfitrión sale, se acaba la partida; se guarda en su celular en cada
 amanecer. Algunos Wi-Fi públicos o de escuela no dejan que los aparatos se vean entre sí: ahí usen la zona Wi-Fi.
+
+### Por internet (sin probar fuera de casa)
+En la sala, el anfitrión toca Abrir también por internet. Si su módem lo permite, sale un código de siete letras que los
+demás escriben en Entrar. No funciona con datos móviles ni con proveedores que comparten dirección (CGNAT): ahí, instalen
+todos Tailscale, entren a la misma red y escriban la IP que sale marcada como VPN.
+
 Por Bluetooth, sin probar: activar "Anclaje a red por Bluetooth" en el anfitrión y conectar a los demás.
 
 ## Pruebas
@@ -55,10 +65,21 @@ Por Bluetooth, sin probar: activar "Anclaje a red por Bluetooth" en el anfitrió
 La primera revisa las reglas, la segunda abre varios juegos conectados por LAN y la tercera juega partidas sola
 para medir la dificultad. La primera y la tercera borran la partida guardada y el récord de esa computadora.
 
+## Vehículos
+- Patineta y bici: si chocas con un zombie, te caes. Moto: caben dos, el copiloto dispara, y truena tras atropellar a 100.
+- Camión 13: uno por partida, en uno de tres escondites. La radio da pistas los días 2, 4 y 6. Caben cuatro.
+- Moto y camión cargan gasolina al pararse junto a las bombas rojas de las gasolineras.
+- Los carritos de aguas se empujan caminando contra ellos. Si quedan cerca de una fogata, ya no se van.
+
+## Titanes y ataque aéreo
+Cada cinco noches llega un titán con barra de vida; al caer deja un arma mágica o espacial. Cada jugador gana un
+ataque aéreo al eliminar 1250 zombies (un titán cuenta por 25); la cuenta sigue de una partida a otra.
+
 ## Mascotas
 Cada zombie eliminado tiene 1 oportunidad en 1000 de soltar una caja con hoyitos, y a los 1000 sale segura.
 La cuenta sigue de una partida a otra. Cada mascota tiene 5 usos y luego se va.
-Para probarlas sin esperar: en el menú, toca 7 veces la fogata; la siguiente partida empieza con una al lado.
+Para probarlas sin esperar: en el menú, toca 7 veces la fogata; la siguiente partida empieza con una
+mascota y una moto al lado, un ataque aéreo listo y un titán en la primera noche.
 
 ## Antes de publicar
 - Quitar el truco de la fogata: `TRUCO := false` en `scripts/menu.gd`.

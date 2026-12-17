@@ -5,7 +5,8 @@ var _t := 0.0
 var _eligiendo := false
 var _toques := 0
 
-## Truco para probar mascotas: tocar 7 veces la fogata. Quitarlo antes de publicar.
+## Truco para probar: tocar 7 veces la fogata da una mascota, una moto, un ataque aéreo y un titán
+## en la primera noche. Quitarlo antes de publicar.
 const TRUCO := true
 
 

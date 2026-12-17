@@ -1,0 +1,31 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/datos/datos_vehiculo.gd" id="1"]
+[ext_resource type="Texture2D" path="res://arte/vehiculo_camion.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+textura = ExtResource("2")
+id = "camion"
+nombre = "Camión 13"
+descripcion = "Escolar blindado. Caben 4. El claxon los atrae"
+icono = "camion"
+cuantos = 1
+repone = false
+velocidad = 118.0
+fuera_de_calle = 0.8
+aceleracion = 130.0
+radio = 12.0
+asientos = 4
+tanque = 170.0
+mata = true
+alcance = 26.0
+vida = 600.0
+resistencia = 0.06
+ruido = 240.0
+armas = "pasajeros"
+alto = 0.0
+escondido = true
+sonido = "claxon"
+motor = "camion"
+faro = 1.4

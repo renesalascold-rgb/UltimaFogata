@@ -20,6 +20,7 @@ func _ready() -> void:
 	Red.jugadores_cambiaron.connect(_ver_sala)
 	Red.conectado.connect(_ver_sala)
 	Red.salas_cambiaron.connect(_ver_lista)
+	Red.internet_cambio.connect(_ver_sala)
 	Red.fallo.connect(func(motivo: String) -> void:
 		_mensaje = motivo
 		Sonido.tocar("error")
@@ -98,9 +99,8 @@ func _ver_inicio() -> void:
 	_texto("Tu nombre", Vector2(m, 32), 110)
 	_nombre = _campo(Juego.nombre, "Nombre", Vector2(m, 43), 112, 12)
 	_boton("Crear sala", Vector2(m, 70), Vector2(112, 24), _crear)
-	_texto("¿No aparece? Escribe su IP", Vector2(m, 101), 130)
-	_ip = _campo("", "192.168.1.5", Vector2(m, 112), 74, 15)
-	_ip.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER_DECIMAL
+	_texto("Escribe su código o IP", Vector2(m, 101), 130)
+	_ip = _campo("", "ABC-DEFG", Vector2(m, 112), 74, 15)
 	_boton("Entrar", Vector2(m + 77, 110), Vector2(35, 24), func() -> void: _entrar(_ip.text))
 	_boton("Volver", Vector2(m, v.y - 28), Vector2(60, 22), func() -> void:
 		_guardar_nombre()
@@ -173,6 +173,8 @@ func _ver_sala() -> void:
 	_texto("Sala de %s" % Red.nombre_de(1), Vector2(0, 5), v.x, 16, Interfaz.AMARILLO, true)
 	if soy:
 		var ips := Red.mis_ips()
+		if Red.ip_vpn() != "":
+			ips.append(Red.ip_vpn() + " (VPN)")
 		_texto("IP: %s" % "  o  ".join(ips) if not ips.is_empty() else "Conéctate a un Wi-Fi o activa tu zona Wi-Fi", Vector2(0, 26), v.x, 8, Interfaz.CLARO, true)
 	var ids := Red.jugadores.keys()
 	var x := floorf(v.x / 2.0 - 150.0)
@@ -203,7 +205,12 @@ func _ver_sala() -> void:
 		_texto("Espera a que %s empiece" % Red.nombre_de(1), Vector2(0, 120), v.x, 8, Interfaz.CLARO, true)
 		_boton("Salir", Vector2(floorf(v.x / 2) - 40, y), Vector2(80, 26), _cerrar)
 		return
-	_texto("Pueden entrar también con la partida empezada", Vector2(0, 120), v.x, 8, Interfaz.CLARO, true)
+	if Red.codigo != "":
+		_texto("Código para entrar por internet: %s" % Red.codigo, Vector2(0, 120), v.x, 8, Interfaz.AMARILLO, true)
+	elif Red.aviso_internet != "":
+		_texto(Red.aviso_internet, Vector2(0, 120), v.x, 8, Interfaz.NARANJA, true)
+	else:
+		_boton("Abrir también por internet", Vector2(floorf(v.x / 2) - 75, 116), Vector2(150, 22), Red.abrir_internet)
 	var guardada := Juego.leer_partida()
 	var botones := [["Cerrar", _cerrar], ["Partida nueva", _elegir_dificultad]]
 	if not guardada.is_empty():

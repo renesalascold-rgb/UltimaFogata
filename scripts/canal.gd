@@ -181,6 +181,56 @@ func _mascota_adios(cual: String, pos: Vector2) -> void:
 		mundo.mascotas.ver_adios(cual, pos)
 
 
+func vehiculo(ficha: Dictionary) -> void:
+	_a_todos(&"_vehiculo", [ficha])
+
+
+@rpc("authority", "reliable")
+func _vehiculo(ficha: Dictionary) -> void:
+	if mundo and mundo.sincronizado and mundo.vehiculos_datos.has(ficha.tipo):
+		mundo.vehiculos.imponer(ficha)
+
+
+func vehiculo_quitado(id: int, roto: bool) -> void:
+	_a_todos(&"_vehiculo_quitado", [id, roto])
+
+
+@rpc("authority", "reliable")
+func _vehiculo_quitado(id: int, roto: bool) -> void:
+	if mundo:
+		mundo.vehiculos.borrar(id, roto)
+
+
+func caza(pts: PackedVector2Array, quien: String) -> void:
+	_a_todos(&"_caza", [pts, quien])
+
+
+@rpc("authority", "reliable")
+func _caza(pts: PackedVector2Array, quien: String) -> void:
+	if mundo and pts.size() == Caza.PASADAS * Caza.PUNTOS:
+		mundo.caza.ver(pts, quien)
+
+
+func caida(id: int) -> void:
+	_a_todos(&"_caida", [id])
+
+
+@rpc("authority", "reliable")
+func _caida(id: int) -> void:
+	if mundo and mundo.jugadores.has(id):
+		mundo.jugadores[id].ver_caida()
+
+
+func carrito(id: int, pos: Vector2) -> void:
+	_a_todos(&"_carrito", [id, pos])
+
+
+@rpc("authority", "unreliable")
+func _carrito(id: int, pos: Vector2) -> void:
+	if mundo and mundo.hallazgos.lista.has(id):
+		mundo.hallazgos.lista[id].ir_a(pos)
+
+
 func hallazgo(ficha: Dictionary) -> void:
 	_a_todos(&"_hallazgo", [ficha])
 
