@@ -5,6 +5,9 @@ var _t := 0.0
 var _eligiendo := false
 var _toques := 0
 
+## En la versión web, si el juego se abre solo (no dentro de la ventana de la página), sale un botón para ir a ella.
+const PAGINA := "https://renesalascold-rgb.github.io/Pagina/#juegos"
+
 ## Truco para probar: tocar 7 veces la fogata da una mascota, una moto, un ataque aéreo y un titán
 ## en la primera noche. Quitarlo antes de publicar.
 const TRUCO := true
@@ -39,6 +42,8 @@ func _crear() -> void:
 		botones.append(["Continuar (día %d)" % int(guardada.numero), Juego.jugar.bind(true)])
 	botones.append(["Partida nueva", _elegir_dificultad])
 	botones.append(["Jugar en grupo (LAN)", func() -> void: get_tree().change_scene_to_file("res://escenas/sala.tscn")])
+	if OS.has_feature("web") and not JavaScriptBridge.eval("window.self !== window.top", true):
+		botones.append(["Página de René", func() -> void: JavaScriptBridge.eval("window.location.href = '%s'" % PAGINA)])
 	var y := v.y - 4 - botones.size() * 27
 	for b in botones:
 		var bt := BotonTactil.crear(Vector2(110, 24), false)
