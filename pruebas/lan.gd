@@ -1,9 +1,11 @@
 extends Node
 ## Prueba del multijugador con juegos reales conectados entre sí. La lanza pruebas/lan.sh
 ## El anfitrión da órdenes a los clientes, y al final compara las copias.
+## Con ONLINE=1 bash pruebas/lan.sh todo pasa por el relevo (servidor/) en vez del Wi-Fi.
 
 var rol := "anfitrion"
 var fotos := ""
+var online := false
 var fallos := 0
 var respuestas := {}
 var m: Mundo:
@@ -38,6 +40,7 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("rol="): rol = a.trim_prefix("rol=")
 		if a.begins_with("fotos="): fotos = a.trim_prefix("fotos=")
+		if a == "online=1": online = true
 	name = "PruebaLan"
 	_preparar.call_deferred()
 
@@ -68,13 +71,15 @@ func cliente() -> void:
 		print("[%s] rechazado: %s" % [rol, motivo])
 		get_tree().quit())
 	# Entra como una persona: espera a que la sala aparezca en la lista.
-	if not await hasta(func() -> bool: return not Red.salas.is_empty(), 20.0):
+	Red.preferir_online = online
+	var salas: Dictionary = Red.salas_online if online else Red.salas
+	if not await hasta(func() -> bool: return not salas.is_empty(), 20.0):
 		print("[%s] no encontró ninguna sala" % rol)
 		get_tree().quit(1)
 		return
 	if rol == "ana": await foto("lista")
-	var ip: String = Red.salas.keys()[0]
-	print("[%s] encontró la sala de %s en %s" % [rol, Red.salas[ip].nombre, ip])
+	var ip: String = salas.keys()[0]
+	print("[%s] encontró la sala de %s en %s" % [rol, salas[ip].nombre, ip])
 	get_tree().current_scene._entrar(ip)
 
 
@@ -97,7 +102,7 @@ func orden(codigo: String, datos: Array) -> void:
 			Canal._pedir.rpc_id(1, "golpe", [], m.jugador.position)
 		"foto": await foto(datos[0])
 		"resumen": r = resumen()
-	if multiplayer.multiplayer_peer is ENetMultiplayerPeer:
+	if Red.activa:
 		respuesta.rpc_id(1, codigo, r)
 
 
@@ -157,7 +162,11 @@ func id_de(nombre: String) -> int:
 func anfitrion() -> void:
 	seed(9)
 	print("Sala")
-	ok(Red.crear_sala() == "", "se abre la sala")
+	if online:
+		Red.crear_sala_online()
+		ok(await hasta(func() -> bool: return Red.codigo != "", 15.0), "se abre la sala en internet (%s)" % Red.codigo)
+	else:
+		ok(Red.crear_sala() == "", "se abre la sala")
 	ok(await hasta(func() -> bool: return Red.jugadores.size() == 3, 25.0), "dos jugadores la encuentran solos y entran (%d)" % Red.jugadores.size())
 	var colores := {}
 	for j in Red.jugadores.values(): colores[j.color] = true
@@ -309,7 +318,7 @@ func anfitrion() -> void:
 	await comparar([ana, beto, cris], "Segunda partida")
 
 	print("Desconexión")
-	(multiplayer.multiplayer_peer as ENetMultiplayerPeer).disconnect_peer(cris)
+	multiplayer.multiplayer_peer.disconnect_peer(cris)
 	ok(await hasta(func() -> bool: return m.jugadores.size() == 3), "si alguien se va, los demás siguen")
 	await comparar([ana, beto], "Sin Cris")
 	Juego.ir_al_menu()

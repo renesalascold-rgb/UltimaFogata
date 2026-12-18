@@ -1,0 +1,15 @@
+{
+  "name": "ultimafogata-relevo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Servidor intermediario (relevo) para jugar Última Fogata por internet",
+  "main": "relevo.js",
+  "scripts": {
+    "start": "node relevo.js",
+    "test": "node prueba.js"
+  },
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

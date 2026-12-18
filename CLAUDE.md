@@ -10,7 +10,9 @@ Para ahorrar: leer solo los archivos de la tarea, no todo el proyecto. No abrir 
   buscar por sección `# ---`.
 - `scripts/hud.gd`: interfaz y ventanas. `boton_tactil.gd`, `joystick.gd`: controles con varios dedos.
 - `scripts/jugador.gd`, `zombie.gd`, `estructura.gd`, `punto_recurso.gd`, `ciclo.gd`.
-- `scripts/red.gd` (autoload): salas, conexión y búsqueda LAN. `scripts/canal.gd` (autoload): todos los RPC.
+- `scripts/red.gd` (autoload): salas, conexión y búsqueda, LAN (ENet) o internet (`par_relevo.gd`, WebSocket
+  al relevo de `servidor/`, en Node). En la web no hay ENet: no nombrar sus clases en el código.
+  `scripts/canal.gd` (autoload): todos los RPC.
 - `scripts/juego.gd` (autoload): guardado, récords, ajustes, cambio de escena.
 - `datos/**/*.tres`: números del juego. `datos/mapa.txt`: mapa; lo lee `scripts/mapa.gd`
   y lo arma `herramientas/generar_mapa.py`. `scripts/techo.gd`: techos que se abren al entrar.
@@ -30,6 +32,7 @@ Para ahorrar: leer solo los archivos de la tarea, no todo el proyecto. No abrir 
     godot --headless --import .
     godot --headless res://pruebas/prueba.tscn
     bash pruebas/lan.sh
+    ONLINE=1 bash pruebas/lan.sh                 # por el relevo; antes: cd servidor && npm test
     xvfb-run -a godot --rendering-driver opengl3 res://pruebas/fotos.tscn -- fotos=/tmp   # retratos del mapa y zonas
 Todo debe terminar en `Fallos: 0`.
 
