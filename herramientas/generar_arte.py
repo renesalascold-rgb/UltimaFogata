@@ -556,6 +556,10 @@ arma('carmesi',lambda i:(rect(i,1,6,5,1,'neg2'),rect(i,6,4,1,4,'san3'),rect(i,7,
 arma('cometa',lambda i:(rect(i,3,5,3,4,'cer3'),rect(i,4,2,8,4,'cer1'),rect(i,4,5,8,1,'cer2'),rect(i,6,3,4,2,'vio2'),px(i,'vio1',(6,3),(7,3)),rect(i,12,3,3,2,'cer2'),rect(i,15,1,1,6,'cer1'),rect(i,17,2,1,4,'cer1'),px(i,'vio1',(16,4),(18,4),(19,4)),rect(i,3,1,2,2,'cia2')))
 arma('aurora',lambda i:(rect(i,4,6,2,4,'cer3'),rect(i,1,3,17,3,'cer1'),rect(i,1,5,17,1,'cer2'),rect(i,5,3,2,1,'cia1'),rect(i,8,3,2,1,'vio1'),rect(i,11,3,2,1,'ros1'),rect(i,10,6,2,2,'cer3'),rect(i,18,3,2,3,'cia2'),px(i,'cia1',(19,4))))
 arma('singularidad',lambda i:(rect(i,2,3,6,6,'neg2'),rect(i,3,4,4,1,'cer3'),rect(i,8,2,8,8,'cer3'),rect(i,9,3,6,6,'negro'),px(i,'vio2',(10,4),(13,4),(10,7),(13,7)),rect(i,11,5,2,2,'vio1'),rect(i,16,3,3,1,'cer1'),rect(i,16,8,3,1,'cer1')))
+# Lanzagatos: un cañoncito con un gato atigrado asomado. Varita: madera oscura, punta con chispa.
+P.update(gat1='#f2b25a',gat2='#c9772f',gat3='#7a4318',gas1='#c6e86a',gas2='#88b83a')
+arma('gatos',lambda i:(rect(i,2,5,5,4,'mad2'),rect(i,6,3,9,5,'acero3'),rect(i,6,3,9,1,'acero1'),rect(i,14,2,6,6,'gat1'),px(i,'gat3',(14,1),(19,1),(15,4),(18,4)),px(i,'negro',(16,4),(18,5)),px(i,'gat2',(14,6),(16,7),(19,6)),px(i,'ros1',(17,6)),px(i,'gas2',(3,2),(4,1)),px(i,'gas1',(2,1))))
+arma('varita',lambda i:(rect(i,2,5,6,2,'mad3'),rect(i,2,5,6,1,'mad2'),rect(i,8,5,9,1,'mad2'),rect(i,8,6,9,1,'mad3'),px(i,'acero2',(7,5),(7,6)),px(i,'tru1',(18,5),(19,4),(19,6),(20,5)),px(i,'blanco',(19,5)),px(i,'vio1',(17,3),(21,7))))
 
 # ---------- escondites: cerrado y abierto
 def caja(v):

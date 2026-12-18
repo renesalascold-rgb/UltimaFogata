@@ -3,11 +3,17 @@ class_name Combate extends Node
 
 const ANCHO_BALA := 7.0 ## Qué tan cerca de la línea cuenta como acierto
 const DURA_AGUJERO := 2.4
+const DURA_NUBE := 3.5 ## Lo que dura el pedo del gato
+const PAUSA_NUBE := 0.5 ## Cada cuánto lastima la nube
+## Los trucos de la varita; cada tiro sale uno al azar.
+const TRUCOS := ["chispa", "rayos", "hielo", "fuego", "empujon", "remolino", "curar", "dormir"]
 
 var mundo: Mundo
 var _agujeros: Array[Dictionary] = [] ## {pos, queda, arma}
 var _malos: Array[Dictionary] = [] ## Lo que tiran los zombies: {pos, falta, datos}
 var _vuelos: Array[Dictionary] = [] ## Proyectiles en camino: {pos, falta, arma}
+var ultimo_truco := "" ## El último de la varita (para las pruebas)
+var _nubes: Array[Dictionary] = [] ## Pedos de gato: {pos, queda, tic, arma, de}
 
 
 # --- Puntería (en el aparato de quien ataca) ------------------------------------
@@ -54,7 +60,8 @@ func atacar(j: Jugador, dir: Vector2) -> void:
 		"cuerpo": acerto = _golpe(j, arma, dir)
 		"bala": _balas(j, arma, dir)
 		"haz": _haz(j, arma, dir)
-		"orbe", "vacio": _lanzar(j, arma, dir)
+		"orbe", "vacio", "gato": _lanzar(j, arma, dir)
+		"varita": _varita(j, arma, dir)
 	mundo.autor = null
 	mundo.ver_golpe(j, dir, acerto)
 	Canal.golpe(j.id, dir, acerto)
@@ -165,7 +172,11 @@ func _physics_process(delta: float) -> void:
 			continue
 		_vuelos.erase(v)
 		mundo.autor = v.de if is_instance_valid(v.de) else null
-		if v.arma.tipo == "vacio":
+		if v.arma.tipo == "gato":
+			_nubes.append({ "pos": v.pos, "queda": DURA_NUBE, "tic": 0.0, "arma": v.arma, "de": v.de })
+			_mostrar("nube", [v.pos], v.arma, DURA_NUBE, v.arma.radio, "pedo")
+			Canal.efecto("", v.pos, "¡Prrrt!", v.arma.color)
+		elif v.arma.tipo == "vacio":
 			_agujeros.append({ "pos": v.pos, "queda": DURA_AGUJERO, "arma": v.arma, "de": v.de })
 			_mostrar("agujero", [v.pos], v.arma, DURA_AGUJERO, v.arma.radio, "vacio")
 		else:
@@ -176,6 +187,18 @@ func _physics_process(delta: float) -> void:
 		if v.falta <= 0.0:
 			_malos.erase(v)
 			_caer_encima(v.pos, v.datos)
+	for n in _nubes.duplicate():
+		n.queda -= delta
+		n.tic -= delta
+		if n.tic <= 0.0:
+			n.tic = PAUSA_NUBE
+			mundo.autor = n.de if is_instance_valid(n.de) else null
+			for z in _cerca(n.pos, n.arma.radio):
+				z.recibir_dano(n.arma.dano, Vector2.ZERO)
+				z.congelar(0.6) # Mareados por el olor: van lentos
+			mundo.autor = null
+		if n.queda <= 0.0:
+			_nubes.erase(n)
 	for a in _agujeros.duplicate():
 		a.queda -= delta
 		for z in _cerca(a.pos, a.arma.radio):
@@ -185,6 +208,72 @@ func _physics_process(delta: float) -> void:
 			mundo.autor = a.de if is_instance_valid(a.de) else null
 			_estallar(a.pos, a.arma)
 			mundo.autor = null
+
+
+## Varita mágica: cada tiro hace un truco distinto, al azar.
+func _varita(j: Jugador, arma: DatosArma, dir: Vector2) -> void:
+	var pos := _boca(j, dir)
+	var fin := tope_de_linea(j.position, j.position + dir * arma.alcance)
+	var tocados := _en_linea(j.position, fin, 9.0)
+	var primero: Zombie = tocados[0] if not tocados.is_empty() else null
+	var donde := primero.position if primero else fin
+	var color := arma.color
+	ultimo_truco = TRUCOS[randi() % TRUCOS.size()]
+	match ultimo_truco:
+		"chispa": # Un tiro fuerte al primero
+			if primero:
+				_herir(primero, arma.dano * 2, dir * arma.empuje, "")
+			color = Color("fff7a8")
+			mostrar_color("haz", [pos, donde + Vector2(0, -4)], color, 0.15, 0.0, "laser")
+		"rayos": # Salta de zombie en zombie
+			var pts := [pos]
+			var usados := {}
+			var desde := j.position
+			for i in 5:
+				var sig: Zombie = null
+				var dist := 80.0 if i == 0 else 55.0
+				for z in _cerca(desde, dist):
+					if not usados.has(z) and z.position.distance_to(desde) < dist:
+						dist = z.position.distance_to(desde)
+						sig = z
+				if sig == null:
+					break
+				usados[sig] = true
+				desde = sig.position
+				pts.append(sig.position + Vector2(0, -5))
+				_herir(sig, arma.dano, Vector2.ZERO, "")
+			color = Color("b9a0ff")
+			if pts.size() > 1:
+				mostrar_color("rayos", pts, color, 0.22, 0.0, "trueno")
+		"hielo": # Congela alrededor de donde pega
+			color = Color("8fd0ee")
+			for z in _cerca(donde, 40.0):
+				_herir(z, arma.dano / 2, Vector2.ZERO, "hielo")
+				z.congelar(3.0)
+			mostrar_color("onda", [donde], color, 0.45, 40.0, "hielo")
+		"fuego": # Bola de fuego que estalla
+			color = Color("f07a24")
+			for z in _cerca(donde, 34.0):
+				_herir(z, arma.dano, donde.direction_to(z.position) * 90.0, "fuego")
+			mostrar_color("explosion", [donde], color, 0.35, 34.0, "fuego")
+		"empujon": # Los avienta lejos
+			color = Color("ffffff")
+			for z in _cerca(j.position, 60.0):
+				_herir(z, arma.dano / 2, j.position.direction_to(z.position) * 320.0, "")
+			mostrar_color("onda", [j.position + Vector2(0, -4)], color, 0.4, 60.0, "rafaga")
+		"remolino": # Un agujero chiquito
+			color = Color("9a55e8")
+			_agujeros.append({ "pos": donde, "queda": 1.4, "arma": arma, "de": j })
+			mostrar_color("agujero", [donde], color, 1.4, arma.radio, "vacio")
+		"curar": # Cura al que la usa
+			color = Color("7fe08a")
+			j.curar(15.0)
+			mostrar_color("onda", [j.position + Vector2(0, -4)], color, 0.5, 22.0, "burbuja")
+		"dormir": # Los deja quietos un rato
+			color = Color("ff9ad8")
+			for z in _cerca(donde, 46.0):
+				z.paralizar(2.5)
+			mostrar_color("onda", [donde], color, 0.5, 46.0, "arrullo")
 
 
 func _estallar(pos: Vector2, arma: DatosArma) -> void:

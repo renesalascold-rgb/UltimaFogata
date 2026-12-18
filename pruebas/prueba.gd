@@ -346,8 +346,10 @@ func _armas() -> void:
 	m.jugador.hambre_por_segundo = 0.0
 	for h in m.hallazgos.lista.values(): m.hallazgos.borrar(h.id)
 	var encontrables := m.armas.values().filter(func(a: DatosArma) -> bool: return a.usos > 0)
-	ok(encontrables.size() == 13, "hay %d armas para encontrar" % encontrables.size())
+	ok(encontrables.size() == 15, "hay %d armas para encontrar" % encontrables.size())
 	for a: DatosArma in encontrables:
+		if a.tipo == "varita":
+			continue # Sale un truco al azar: se prueba aparte
 		var j := _con(a.id)
 		var zs := _fila_zombies(3, 20.0, 6.0)
 		j.golpear()
@@ -358,8 +360,29 @@ func _armas() -> void:
 			await esperar(2.6)
 			heridos = zs.filter(func(z: Zombie) -> bool: return z.vida < 200).size()
 		ok(heridos >= 1 and int(j.armas[0].usos) == a.usos - 1, "%s: hiere a %d y se gasta" % [a.nombre, heridos])
-	var j := _con("rifle")
-	var zs := _fila_zombies(5, 30.0, 15.0)
+	var j := _con("gatos")
+	var zs := _fila_zombies(2, 30.0, 4.0)
+	j.golpear()
+	await esperar(0.6)
+	ok(m.combate._nubes.size() == 1 and zs.all(func(z: Zombie) -> bool: return z.helado()), "el gato deja una nube de pedo que marea")
+	var vida_gato := zs[0].vida
+	await esperar(1.1)
+	ok(zs[0].vida < vida_gato, "y la nube sigue lastimando")
+	await esperar(2.5)
+	ok(m.combate._nubes.is_empty(), "hasta que se va el olor")
+	j = _con("varita")
+	var trucos := {}
+	seed(4)
+	for i in 40:
+		zs = _fila_zombies(3, 20.0, 6.0)
+		j._pausa_golpe = 0.0
+		j.golpear()
+		trucos[m.combate.TRUCOS.find(m.combate.ultimo_truco)] = true
+		await esperar(0.05)
+	ok(trucos.size() == m.combate.TRUCOS.size() and int(j.armas[0].usos) == 5, "la varita hace todos sus trucos al azar (%d de %d)" % [trucos.size(), m.combate.TRUCOS.size()])
+	await esperar(1.5)
+	j = _con("rifle")
+	zs = _fila_zombies(5, 30.0, 15.0)
 	j.golpear()
 	ok(zs.filter(func(z: Zombie) -> bool: return z.vida < 200).size() == 3, "el rifle atraviesa a tres")
 	j = _con("escarcha")

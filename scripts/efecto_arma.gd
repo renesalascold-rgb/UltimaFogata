@@ -27,7 +27,7 @@ func _ready() -> void:
 	var m := CanvasItemMaterial.new()
 	m.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
 	material = m
-	if clase in ["orbe", "explosion", "agujero", "onda"]:
+	if clase in ["orbe", "explosion", "agujero", "onda", "nube"]:
 		_luz = PointLight2D.new()
 		_luz.texture = LUZ
 		_luz.color = color
@@ -45,7 +45,7 @@ func _process(delta: float) -> void:
 	if _luz:
 		_luz.position = puntos[0].lerp(puntos[-1], _t / dura)
 		if clase != "orbe":
-			_luz.energy = 0.9 * (1.0 - _t / dura) if clase != "agujero" else 0.7
+			_luz.energy = 0.9 * (1.0 - _t / dura) if not clase in ["agujero", "nube"] else 0.5
 	queue_redraw()
 
 
@@ -99,6 +99,14 @@ func _draw() -> void:
 			var ang := puntos[0].direction_to(puntos[1]).angle()
 			draw_arc(c, 11.0, ang - 1.1, ang + 1.1, 10, Color(color, 1.0 - p * 0.6), 3.0)
 			draw_arc(c, 10.0, ang - 0.8, ang + 0.8, 8, Color(Color.WHITE, 1.0 - p), 1.0)
+		"nube":
+			# Pedo de gato: bolitas verdes que se inflan y se mueven despacio.
+			var a := minf(p * 5.0, 1.0) * (1.0 if p < 0.75 else (1.0 - p) / 0.25)
+			draw_circle(puntos[0], radio * 0.9, Color(color, 0.18 * a))
+			for i in 12:
+				var ang := i * 2.4 + _t * (0.6 + (i % 3) * 0.3)
+				var q := puntos[0] + Vector2.from_angle(ang) * radio * (0.25 + 0.6 * fmod(i * 0.37 + _t * 0.15, 1.0))
+				draw_circle(q.round(), 3.0 + (i % 3), Color(color.lerp(Color("88b83a"), (i % 2) * 0.5), 0.55 * a))
 		"agujero":
 			var r := radio * 0.22 * (minf(p * 6.0, 1.0) if p < 0.85 else (1.0 - p) / 0.15)
 			for i in 10:

@@ -9,7 +9,8 @@ class_name DatosArma extends Resource
 @export_range(0, 3) var rareza := 0
 ## cuerpo: golpe en arco. bala: tiro instantáneo. haz: línea que atraviesa todo.
 ## orbe: proyectil que estalla. vacio: proyectil que abre un agujero negro.
-@export_enum("cuerpo", "bala", "haz", "orbe", "vacio") var tipo := "cuerpo"
+## gato: lanza un gato que deja una nube de pedo. varita: cada tiro es un truco al azar.
+@export_enum("cuerpo", "bala", "haz", "orbe", "vacio", "gato", "varita") var tipo := "cuerpo"
 @export var dano := 10
 @export var alcance := 27.0 ## Píxeles
 @export var pausa := 0.42 ## Segundos entre golpes
