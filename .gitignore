@@ -2,3 +2,5 @@
 android/
 *.apk
 *.aab
+node_modules/
+build/

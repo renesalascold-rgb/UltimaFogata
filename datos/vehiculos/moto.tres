@@ -1,0 +1,28 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/datos/datos_vehiculo.gd" id="1"]
+[ext_resource type="Texture2D" path="res://arte/vehiculo_moto.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+textura = ExtResource("2")
+id = "moto"
+nombre = "Moto"
+descripcion = "Para dos: el copiloto dispara. Aguanta 100 zombies"
+icono = "moto"
+cuantos = 2
+velocidad = 178.0
+fuera_de_calle = 0.75
+aceleracion = 260.0
+radio = 5.5
+asientos = 2
+tanque = 80.0
+mata = true
+alcance = 15.0
+vida = 100.0
+ruido = 170.0
+armas = "pasajeros"
+alto = 6.0
+sonido = "moto"
+motor = "moto"
+faro = 0.9

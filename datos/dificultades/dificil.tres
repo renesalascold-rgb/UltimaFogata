@@ -1,0 +1,23 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/datos/datos_dificultad.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "dificil"
+nombre = "Difícil"
+descripcion = "Hordas grandes
+Golpes fuertes
+Menos armas"
+orden = 2
+color = Color(0.94, 0.54, 0.16, 1)
+vida = 1.08
+dano = 1.12
+velocidad = 1.04
+horda = 1.15
+sueltos = 1.2
+adelanto = 1
+dia = 0.92
+hambre = 1.15
+escondites = 0.85
+desgaste = 1.1

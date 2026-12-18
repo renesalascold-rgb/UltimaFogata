@@ -2,10 +2,16 @@ extends Control
 ## Pantalla de inicio.
 
 var _t := 0.0
+var _eligiendo := false
+var _toques := 0
+
+## Truco para probar: tocar 7 veces la fogata da una mascota, una moto, un ataque aéreo y un titán
+## en la primera noche. Quitarlo antes de publicar.
+const TRUCO := true
 
 
 func _ready() -> void:
-	get_viewport().size_changed.connect(_crear)
+	get_viewport().size_changed.connect(func() -> void: _elegir_dificultad() if _eligiendo else _crear())
 	_crear()
 
 
@@ -19,8 +25,9 @@ func _crear() -> void:
 	titulo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(titulo)
 	var texto := "Aguanta todas las noches que puedas"
-	if Juego.record > 0:
-		texto = "Récord: %d %s" % [Juego.record, "noche" if Juego.record == 1 else "noches"]
+	var mejor := Juego.record_actual()
+	if mejor > 0:
+		texto = "Récord en %s: %d %s" % [Juego.dificultades[Juego.dificultad].nombre, mejor, "noche" if mejor == 1 else "noches"]
 	var sub := Interfaz.etiqueta(texto)
 	sub.position = Vector2(0, 58)
 	sub.size = Vector2(v.x, 10)
@@ -30,7 +37,7 @@ func _crear() -> void:
 	var guardada := Juego.leer_partida()
 	if not guardada.is_empty():
 		botones.append(["Continuar (día %d)" % int(guardada.numero), Juego.jugar.bind(true)])
-	botones.append(["Partida nueva", Juego.jugar.bind(false)])
+	botones.append(["Partida nueva", _elegir_dificultad])
 	botones.append(["Jugar en grupo (LAN)", func() -> void: get_tree().change_scene_to_file("res://escenas/sala.tscn")])
 	var y := v.y - 4 - botones.size() * 27
 	for b in botones:
@@ -42,6 +49,35 @@ func _crear() -> void:
 		y += 27
 
 
+func _elegir_dificultad() -> void:
+	for n in get_children():
+		n.queue_free()
+	_eligiendo = true
+	var guardada := Juego.leer_partida()
+	var s := SelectorDificultad.crear("Reemplaza tu partida guardada del día %d" % int(guardada.numero) if not guardada.is_empty() else "")
+	s.elegida.connect(Juego.jugar.bind(false))
+	s.cancelada.connect(_volver)
+	add_child(s)
+
+
+func _volver() -> void:
+	_eligiendo = false
+	_crear()
+
+
+func _input(event: InputEvent) -> void: # Los nodos Control se quedan con los toques antes de _unhandled_input
+	if not TRUCO or _eligiendo or not (event is InputEventScreenTouch) or not event.pressed:
+		return
+	var v := get_viewport_rect().size
+	if event.position.distance_to(Vector2(v.x * 0.3, v.y - 50)) > 34.0:
+		return
+	_toques += 1
+	Sonido.tocar("recolectar")
+	if _toques == 7:
+		Juego.regalo = true
+		Sonido.tocar("maullido")
+
+
 func _process(delta: float) -> void:
 	_t += delta
 	queue_redraw()
@@ -51,6 +87,8 @@ func _draw() -> void:
 	var v := get_viewport_rect().size
 	var piso := v.y - 46
 	draw_rect(Rect2(0, 0, v.x, v.y), Color("1d1a2b"))
+	if _eligiendo:
+		return
 	draw_rect(Rect2(0, piso, v.x, 46), Color("26352a"))
 	var f := Vector2(floorf(v.x * 0.3), piso)
 	for i in 4:
@@ -69,4 +107,7 @@ func _draw() -> void:
 
 func _notification(que: int) -> void:
 	if que == NOTIFICATION_WM_GO_BACK_REQUEST:
-		get_tree().quit()
+		if _eligiendo:
+			_volver()
+		else:
+			get_tree().quit()

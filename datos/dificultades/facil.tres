@@ -1,0 +1,23 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/datos/datos_dificultad.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "facil"
+nombre = "Fácil"
+descripcion = "Zombies débiles
+Días más largos
+Más armas"
+orden = 0
+color = Color(0.56, 0.78, 0.47, 1)
+vida = 0.75
+dano = 0.6
+velocidad = 0.92
+horda = 0.7
+sueltos = 0.7
+dia = 1.25
+hambre = 0.7
+dias_reaparicion = -1
+escondites = 1.4
+desgaste = 0.7

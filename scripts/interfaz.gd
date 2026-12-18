@@ -3,7 +3,8 @@ class_name Interfaz
 
 const ICONOS := preload("res://arte/iconos.png")
 const NOMBRES: Array[String] = ["madera", "chatarra", "comida", "vida", "hambre", "golpe", "mano", "martillo",
-		"reparar", "sol", "luna", "candado", "pausa", "demoler", "cerrar", "calavera", "mapa", "fogata"]
+		"reparar", "sol", "luna", "candado", "pausa", "demoler", "cerrar", "calavera", "mapa", "fogata", "estrella", "meteoro",
+		"casa", "volante", "bajar", "gasolina", "claxon", "patineta", "bicicleta", "moto", "camion"]
 const CLARO := Color("dcdcd0")
 const AMARILLO := Color("f6d64a")
 const NARANJA := Color("f08a2a")

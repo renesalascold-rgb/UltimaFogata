@@ -1,0 +1,22 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/datos/datos_arma.gd" id="1"]
+[ext_resource type="Texture2D" path="res://arte/arma_rifle.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+textura = ExtResource("2")
+id = "rifle"
+nombre = "Rifle de caza"
+descripcion = "Atraviesa a tres"
+rareza = 1
+tipo = "bala"
+dano = 55
+alcance = 170.0
+pausa = 0.95
+usos = 34
+color = Color(1.000, 0.941, 0.690, 1)
+sonido = "rifle"
+atraviesa = 3
+empuje = 140.0
+ruido = 200.0

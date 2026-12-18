@@ -1,0 +1,23 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/datos/datos_arma.gd" id="1"]
+[ext_resource type="Texture2D" path="res://arte/arma_cometa.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+textura = ExtResource("2")
+id = "cometa"
+nombre = "Pistola Cometa"
+descripcion = "Esferas de plasma que estallan"
+rareza = 3
+tipo = "orbe"
+dano = 50
+alcance = 150.0
+pausa = 0.5
+usos = 44
+color = Color(0.769, 0.541, 1.000, 1)
+sonido = "plasma"
+radio = 30.0
+velocidad = 210.0
+empuje = 140.0
+ruido = 60.0

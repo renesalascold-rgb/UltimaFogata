@@ -1,9 +1,11 @@
 extends Node
 ## Prueba del multijugador con juegos reales conectados entre sí. La lanza pruebas/lan.sh
 ## El anfitrión da órdenes a los clientes, y al final compara las copias.
+## Con ONLINE=1 bash pruebas/lan.sh todo pasa por el relevo (servidor/) en vez del Wi-Fi.
 
 var rol := "anfitrion"
 var fotos := ""
+var online := false
 var fallos := 0
 var respuestas := {}
 var m: Mundo:
@@ -38,6 +40,7 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("rol="): rol = a.trim_prefix("rol=")
 		if a.begins_with("fotos="): fotos = a.trim_prefix("fotos=")
+		if a == "online=1": online = true
 	name = "PruebaLan"
 	_preparar.call_deferred()
 
@@ -68,13 +71,15 @@ func cliente() -> void:
 		print("[%s] rechazado: %s" % [rol, motivo])
 		get_tree().quit())
 	# Entra como una persona: espera a que la sala aparezca en la lista.
-	if not await hasta(func() -> bool: return not Red.salas.is_empty(), 20.0):
+	Red.preferir_online = online
+	var salas: Dictionary = Red.salas_online if online else Red.salas
+	if not await hasta(func() -> bool: return not salas.is_empty(), 20.0):
 		print("[%s] no encontró ninguna sala" % rol)
 		get_tree().quit(1)
 		return
 	if rol == "ana": await foto("lista")
-	var ip: String = Red.salas.keys()[0]
-	print("[%s] encontró la sala de %s en %s" % [rol, Red.salas[ip].nombre, ip])
+	var ip: String = salas.keys()[0]
+	print("[%s] encontró la sala de %s en %s" % [rol, salas[ip].nombre, ip])
 	get_tree().current_scene._entrar(ip)
 
 
@@ -87,8 +92,17 @@ func orden(codigo: String, datos: Array) -> void:
 			m.hud.set_process(datos[0] == Vector2.ZERO)
 			m.jugador.mover = datos[0]
 		"golpear": m.jugador.golpear()
+		"mascota": m.hud.usar_mascota()
+		"ve_vehiculo": r = [m.jugadores[datos[0]].vehiculo.datos.id if m.jugadores[datos[0]].vehiculo else "", m.jugadores[datos[0]].position, m.vehiculos.lista.size()]
+		"caza": m.hud.llamar_caza()
+		"ve_caza":
+			var t := m.zombies.filter(func(z: Zombie) -> bool: return z.datos and z.datos.jefe and z.estado != Zombie.Estado.INACTIVO)
+			r = [m.get_children().any(func(n: Node) -> bool: return n is Caza.Vuelo), t[0].fraccion if not t.is_empty() else -1.0]
+		"ve_carrito": r = m.hallazgos.lista[datos[0]].position
+		"ve_mascota": r = [m.mascotas.nodo(m.jugadores[datos[0]]) != null, m.mascotas.nodo(m.jugadores[datos[0]]) != null and m.mascotas.nodo(m.jugadores[datos[0]]).ocupada(), m.get_children().any(func(n: Node) -> bool: return n is AdiosMascota)]
 		"construir": r = m.construir(m.piezas[datos[0]], datos[1])
 		"interactuar": m.interactuar()
+		"arma": m.hud.elegir_arma(datos[0])
 		"fabricar": r = m.fabricar(m.recetas[datos[0]])
 		"listo": m.hud._ventana.find_children("*", "BotonTactil", true, false)[0].soltado.emit()
 		"basura":
@@ -97,7 +111,7 @@ func orden(codigo: String, datos: Array) -> void:
 			Canal._pedir.rpc_id(1, "golpe", [], m.jugador.position)
 		"foto": await foto(datos[0])
 		"resumen": r = resumen()
-	if multiplayer.multiplayer_peer is ENetMultiplayerPeer:
+	if Red.activa:
 		respuesta.rpc_id(1, codigo, r)
 
 
@@ -123,9 +137,23 @@ func resumen() -> Dictionary:
 	for c in m.recursos: r.append("%s %d" % [c, m.recursos[c].queda])
 	var j := {}
 	for id in m.jugadores: j[id] = [m.jugadores[id].position.round(), m.jugadores[id].estado, m.jugadores[id].nombre, m.jugadores[id].color]
-	return { "estructuras": hash(e), "n": e.size(), "recursos": hash(r), "inventario": m.inventario.duplicate(), "mejoras": m.mejoras.keys(),
+	var h := m.hallazgos.lista.values().map(func(x: Hallazgo) -> String: return "%d %s %s %s" % [x.id, x.celda, x.abierto, x.contenido.get("id", "")])
+	h.sort()
+	var q := {}
+	var ids := m.jugadores.keys()
+	ids.sort()
+	for id in ids: q[id] = [m.jugadores[id].armas.map(func(x: Dictionary) -> String: return "%s %d" % [x.id, x.usos]), m.jugadores[id].activa, m.jugadores[id].aguas, m.jugadores[id].mascota]
+	var vs := m.vehiculos.lista.values().map(func(v: Vehiculo) -> String: return "%d %s %d %s %s" % [v.id, v.datos.id, v.vida, v.visto, v.ocupantes])
+	vs.sort()
+	return { "dificultad": m.dificultad.id, "hallazgos": hash(h), "nh": h.size(), "vehiculos": str(vs), "equipos": str(q), "estructuras": hash(e), "n": e.size(), "recursos": hash(r), "inventario": m.inventario.duplicate(), "mejoras": m.mejoras.keys(),
 		"numero": m.ciclo.numero, "fase": m.ciclo.fase, "zombies": m.zombies_vivos(), "jugadores": j,
 		"capacidad": m.capacidad(), "ventana": m.hud._ventana != null, "estado": m.hud._estado.text }
+
+
+## Sin zombies sueltos: aquí se compara la copia, y salen en momentos distintos.
+func _calmar() -> void:
+	m._pausa_poblar = 1e9
+	for q in m.zombies: q.apagar()
 
 
 func comparar(ids: Array, momento: String) -> void:
@@ -135,7 +163,7 @@ func comparar(ids: Array, momento: String) -> void:
 		var suyo: Variant = await pedir(id, "resumen")
 		if suyo == null: continue
 		var iguales := true
-		for k in ["estructuras", "n", "recursos", "inventario", "mejoras", "numero", "fase", "zombies", "capacidad"]:
+		for k in ["dificultad", "vehiculos", "hallazgos", "nh", "equipos", "estructuras", "n", "recursos", "inventario", "mejoras", "numero", "fase", "zombies", "capacidad"]:
 			if mio[k] != suyo[k]:
 				iguales = false
 				print("         %s: anfitrión %s, %s %s" % [k, mio[k], Red.nombre_de(id), suyo[k]])
@@ -157,18 +185,26 @@ func id_de(nombre: String) -> int:
 func anfitrion() -> void:
 	seed(9)
 	print("Sala")
-	ok(Red.crear_sala() == "", "se abre la sala")
+	if online:
+		Red.crear_sala_online()
+		ok(await hasta(func() -> bool: return Red.codigo != "", 15.0), "se abre la sala en internet (%s)" % Red.codigo)
+	else:
+		ok(Red.crear_sala() == "", "se abre la sala")
 	ok(await hasta(func() -> bool: return Red.jugadores.size() == 3, 25.0), "dos jugadores la encuentran solos y entran (%d)" % Red.jugadores.size())
 	var colores := {}
 	for j in Red.jugadores.values(): colores[j.color] = true
 	ok(colores.size() == 3, "cada quien con su color")
 	await esperar(0.3)
 	await foto("sala")
+	Juego.elegir_dificultad("dificil")
 	Red.empezar(false)
 	ok(await hasta(func() -> bool: return m != null and m.jugadores.size() == 3), "los tres aparecen en el mapa")
 	if m == null: return
 	m.ciclo.set_process(false)
-	for z in m.zombies: z.apagar()
+	_calmar()
+	for v in m.vehiculos.lista.values():
+		Canal.vehiculo_quitado(v.id, false)
+		m.vehiculos.borrar(v.id)
 	var ana := id_de("Ana")
 	var beto := id_de("Beto")
 	var base := Mundo.a_celda(m.jugador.position)
@@ -228,6 +264,121 @@ func anfitrion() -> void:
 	ok(not z.vivo(), "Beto lo mata desde su celular")
 	await comparar([beto], "Tras la pelea")
 
+	print("Armas y aguas en grupo")
+	var pb := base + Vector2i(-3, 3)
+	await pedir(beto, "mover", [Mundo.centro(pb)])
+	await esperar(0.3)
+	m.hallazgos.poner("caja", pb + Vector2i(1, 0), { "c": "arma", "id": "cometa", "usos": 10 }, 1)
+	for i in 3:
+		await pedir(beto, "interactuar")
+		await esperar(0.15)
+	ok(m.jugadores[beto].arma_actual().id == "cometa", "Beto abre una caja y toma la Pistola Cometa")
+	var zc := m.soltar_zombie(m.tipos_zombie["caminante"], Mundo.centro(pb + Vector2i(0, 4)), true)
+	await esperar(0.3)
+	await pedir(beto, "golpear")
+	await esperar(0.15)
+	await pedir(ana, "foto", ["plasma"])
+	await esperar(0.5)
+	ok(not zc.vivo() and int(m.jugadores[beto].armas[0].usos) == 9, "le dispara a un zombie y gasta un uso")
+	await pedir(beto, "arma", [0])
+	await esperar(0.2)
+	ok(m.jugadores[beto].activa == 0, "Beto vuelve al bate")
+	for k in m.inventario: m.inventario[k] = 30
+	m._avisar_almacen()
+	m.hallazgos.poner("carrito", pb + Vector2i(1, 0), { "c": "agua", "id": "jamaica" }, 1)
+	await esperar(0.2)
+	await pedir(beto, "interactuar")
+	await esperar(0.2)
+	ok(m.jugadores[beto].aguas == ["jamaica"] and m.jugadores[beto].vida > 110.0, "Beto compra jamaica")
+	await comparar([ana, beto], "Con armas y aguas")
+
+	print("Mascotas en red")
+	m.mascotas.soltar(m.jugadores[beto].position + Vector2(16, 0), "gato")
+	await esperar(0.3)
+	await pedir(beto, "mover", [m.hallazgos.lista.values().back().position])
+	await esperar(0.2)
+	await pedir(beto, "interactuar")
+	await esperar(0.3)
+	ok(m.jugadores[beto].mascota.get("id", "") == "gato" and (await pedir(ana, "ve_mascota", [beto]))[0], "Beto adopta al gato y Ana lo ve")
+	for i in 12: m.soltar_zombie(m.tipos_zombie["caminante"], m.jugadores[beto].position + Vector2.from_angle(i * 0.52) * 70.0, true)
+	await pedir(beto, "mascota")
+	await esperar(0.5)
+	ok((await pedir(ana, "ve_mascota", [beto]))[1], "Ana ve el láser mientras dispara")
+	await esperar(2.0)
+	ok(m.zombies_vivos() <= 2 and int(m.jugadores[beto].mascota.usos) == 4, "el láser limpia la zona (quedan %d)" % m.zombies_vivos())
+	await comparar([ana, beto], "Con mascota")
+	m.jugadores[beto].mascota.usos = 1
+	m.jugadores[beto].avisar_equipo()
+	await esperar(6.0)
+	await pedir(beto, "mascota")
+	await esperar(2.6)
+	ok(m.jugadores[beto].mascota.is_empty() and (await pedir(ana, "ve_mascota", [beto]))[2], "al acabarse los usos, Ana la ve irse")
+	_calmar()
+
+	print("Vehículos en red")
+	var calle := Mundo.centro(Vector2i(74, 67))
+	await pedir(beto, "mover", [calle])
+	await pedir(ana, "mover", [calle + Vector2(-8, 4)])
+	await esperar(0.4)
+	var moto := m.vehiculos.poner("moto", calle)
+	await esperar(0.3)
+	await pedir(beto, "interactuar")
+	await esperar(0.3)
+	await pedir(ana, "interactuar")
+	await esperar(0.4)
+	ok(moto.ocupantes == ([beto, ana] as Array[int]), "Beto maneja y Ana va de copiloto %s" % [moto.ocupantes])
+	m.jugadores[ana].recibir_arma("revolver", 20)
+	var x1 := moto.position.x
+	await pedir(beto, "caminar", [Vector2.RIGHT])
+	await esperar(1.2)
+	var va: Array = await pedir(ana, "ve_vehiculo", [beto])
+	await pedir(beto, "caminar", [Vector2.ZERO])
+	ok(moto.position.x > x1 + 90.0 and va[0] == "moto", "Ana ve avanzar la moto (%d px)" % (moto.position.x - x1))
+	await esperar(0.8)
+	var pa: Array = await pedir(ana, "ve_vehiculo", [ana])
+	ok(pa[1].distance_to(moto.position) < 6.0, "y viaja con ella (a %d px)" % pa[1].distance_to(moto.position))
+	var zm := m.soltar_zombie(m.tipos_zombie["caminante"], moto.position + Vector2(0, -60), true)
+	await esperar(0.3)
+	await pedir(ana, "golpear")
+	await esperar(0.4)
+	ok(zm.vida < m.ciclo.vida_de(zm.datos.vida) or not zm.vivo(), "Ana dispara desde atrás")
+	await comparar([ana, beto], "Con moto")
+	await pedir(ana, "interactuar")
+	await esperar(0.3)
+	await pedir(beto, "interactuar")
+	await esperar(0.4)
+	ok(moto.ocupantes.is_empty(), "se bajan los dos")
+	m.vehiculos._romper(moto)
+	_calmar()
+	var carro := m.hallazgos.poner("carrito", Vector2i(60, 67), { "c": "agua", "id": "tamarindo" }, 1)
+	await pedir(beto, "mover", [carro.position - Vector2(14, 0)])
+	await esperar(0.4)
+	var x2 := carro.position.x
+	await pedir(beto, "caminar", [Vector2.RIGHT])
+	await esperar(2.0)
+	await pedir(beto, "caminar", [Vector2.ZERO])
+	await esperar(0.6)
+	ok(carro.position.x > x2 + 15.0 and (await pedir(ana, "ve_carrito", [carro.id])).distance_to(carro.position) < 1.0, "Beto empuja un carrito y Ana lo ve (%d px)" % (carro.position.x - x2))
+	await comparar([ana, beto], "Sin moto")
+
+	print("Ataque aéreo y titán en red")
+	_calmar()
+	m.jugadores[beto].cazas = 1
+	m.jugadores[beto].avisar_equipo()
+	var jefe := m.soltar_zombie(m.tipos_zombie["titan"], m.jugadores[beto].position + Vector2(80, 20), true)
+	jefe.paralizar(99.0)
+	for i in 10: m.soltar_zombie(m.tipos_zombie["reptador"], m.jugadores[beto].position + Vector2(-80 + i * 12, 60), true)
+	await esperar(0.3)
+	m.jugadores[beto].escudo = 20.0
+	await pedir(beto, "caza")
+	await esperar(1.6)
+	ok((await pedir(ana, "ve_caza"))[0], "Beto llama al caza y Ana lo ve pasar")
+	await esperar(4.0)
+	var vt: Array = await pedir(ana, "ve_caza")
+	ok(jefe.fraccion < 0.95 and absf(vt[1] - jefe.fraccion) < 0.02, "Ana ve la vida del titán (%d %% y %d %%)" % [vt[1] * 100, jefe.fraccion * 100])
+	ok(m.jugadores[beto].racha >= 8 and m.jugadores[beto].cazas == 0, "los eliminados le cuentan a Beto (%d)" % m.jugadores[beto].racha)
+	_calmar()
+
 	print("Caer y levantarse")
 	await pedir(ana, "mover", [Mundo.centro(base + Vector2i(1, 0))])
 	await pedir(beto, "mover", [Mundo.centro(base + Vector2i(2, 0))])
@@ -253,18 +404,18 @@ func anfitrion() -> void:
 	var cris := id_de("Cris")
 	await comparar([ana, beto, cris], "Con cuatro")
 
-	print("Horda de 50 con cuatro jugadores")
+	print("Horda de 140 con cuatro jugadores")
 	for j: Jugador in m.jugadores.values(): j.vida = 5000.0 # Que aguanten: aquí se mide la red
 	for y in range(-3, 4):
 		for x in range(-3, 4):
 			if maxi(absi(x), absi(y)) == 3: m.poner_estructura(m.piezas["muro"], base + Vector2i(x, y))
 	await pedir(beto, "mover", [Mundo.centro(base + Vector2i(1, -1))])
 	await pedir(cris, "mover", [Mundo.centro(base + Vector2i(0, 1))])
-	for i in 50:
+	for i in 140:
 		m.soltar_zombie(m.tipos_zombie["corredor" if i % 3 == 0 else "caminante"], m._punto_de_salida(), true)
 	await esperar(4.0)
 	var peso := m._tomar_foto().size()
-	print("         un paquete con 50 zombies pesa %d bytes; %.1f KB/s por jugador" % [peso, peso * Mundo.FOTOS_POR_SEGUNDO / 1024.0])
+	print("         un paquete con %d zombies pesa %d bytes; %.1f KB/s por jugador" % [m.zombies_vivos(), peso, peso * Mundo.FOTOS_POR_SEGUNDO / 1024.0])
 	ok(peso < 1300, "cabe en un paquete de red")
 	await esperar(9.0)
 	for q in m.zombies: q.set_physics_process(false)
@@ -290,7 +441,7 @@ func anfitrion() -> void:
 	await esperar(0.4)
 	ok(m.ciclo.numero == 2 and m.ciclo.fase == Ciclo.Fase.DIA, "cuando todos están listos empieza el día 2")
 	ok(FileAccess.file_exists(Juego.RUTA_PARTIDA_LAN) and not FileAccess.file_exists(Juego.RUTA_PARTIDA), "se guarda aparte de la partida de un jugador")
-	for q in m.zombies: q.apagar()
+	_calmar()
 	await comparar([ana, beto, cris], "Día 2")
 
 	print("Derrota y otra partida")
@@ -305,11 +456,11 @@ func anfitrion() -> void:
 	await esperar(0.5)
 	ok(await hasta(func() -> bool: return m != null and m.jugadores.size() == 4 and m.ciclo.numero == 1 and not m._terminada), "otra partida con los mismos")
 	m.ciclo.set_process(false)
-	for q in m.zombies: q.apagar()
+	_calmar()
 	await comparar([ana, beto, cris], "Segunda partida")
 
 	print("Desconexión")
-	(multiplayer.multiplayer_peer as ENetMultiplayerPeer).disconnect_peer(cris)
+	multiplayer.multiplayer_peer.disconnect_peer(cris)
 	ok(await hasta(func() -> bool: return m.jugadores.size() == 3), "si alguien se va, los demás siguen")
 	await comparar([ana, beto], "Sin Cris")
 	Juego.ir_al_menu()

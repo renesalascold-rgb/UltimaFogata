@@ -1,0 +1,64 @@
+# Versión web: prueba el juego por internet con el relevo (servidor/), exporta para
+# navegador y, en main, la publica en GitHub Pages.
+# Una sola vez: Settings > Pages > Source: "GitHub Actions".
+name: Web
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  GODOT: 4.8-stable
+  CARPETA: 4.8.stable
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - name: Godot y plantillas web
+        run: |
+          U=https://github.com/godotengine/godot/releases/download/$GODOT
+          curl -sfL -o g.zip $U/Godot_v${GODOT}_linux.x86_64.zip && unzip -q g.zip
+          sudo mv Godot_v${GODOT}_linux.x86_64 /usr/local/bin/godot
+          curl -sfL -o t.tpz $U/Godot_v${GODOT}_export_templates.tpz
+          D=~/.local/share/godot/export_templates/$CARPETA; mkdir -p $D
+          unzip -qj t.tpz 'templates/web*' templates/version.txt -d $D
+          rm g.zip t.tpz
+      - name: Prueba del relevo
+        run: cd servidor && npm ci --no-audit --no-fund && npm test
+      - name: Pruebas del juego
+        run: |
+          godot --headless --import . || true
+          godot --headless --import .   # La primera pasada importa; la segunda confirma
+          godot --headless --audio-driver Dummy res://pruebas/prueba.tscn
+      - name: Partida por internet (relevo y varios juegos)
+        run: |
+          ONLINE=1 bash pruebas/lan.sh | tee lan.log
+          grep -q "Fallos: 0" lan.log
+      - name: Exportar para navegador
+        run: |
+          mkdir -p build/web
+          godot --headless --export-release Web build/web/index.html
+          test -s build/web/index.wasm && test -s build/web/index.pck
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'pull_request'
+        with: { path: build/web }
+  publicar:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: web
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - id: pages
+        uses: actions/deploy-pages@v4

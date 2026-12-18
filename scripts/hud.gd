@@ -1,6 +1,7 @@
 class_name Hud extends CanvasLayer
 ## Interfaz de la partida: barras, reloj, controles táctiles, construcción y ventanas.
 
+const MINI := Vector2(64, 46) ## Minimapa: una casilla por píxel
 const ZONA_JOYSTICK := Rect2(0, 84, 92, 96) ## En modo construcción solo se mueve desde aquí
 
 var mundo: Mundo
@@ -22,7 +23,11 @@ var _interactuar := BotonTactil.crear(Vector2(32, 32))
 var _construir := BotonTactil.crear(Vector2(32, 32))
 var _pausa := BotonTactil.crear(Vector2(24, 24), false)
 var _mapa := BotonTactil.crear(Vector2(24, 24), false)
+var _mini := Control.new() ## Minimapa (se apaga en Pausa)
+var _mascota := BotonTactil.crear(Vector2(32, 32))
+var _caza := BotonTactil.crear(Vector2(32, 32)) ## Ataque aéreo, cuando hay uno listo
 var _comer := BotonTactil.crear(Vector2(28, 30), false)
+var _ranuras: Array[BotonTactil] = [] ## Bate y las dos armas encontradas
 var _barra := Control.new()
 var _barras := Control.new()
 var _reloj := Control.new()
@@ -52,7 +57,9 @@ func iniciar(m: Mundo) -> void:
 func al_sincronizar() -> void:
 	if mundo.ciclo.numero > 1:
 		_paso_pista = 99
-		aviso("%s %d" % ["Noche" if mundo.es_noche() else "Día", mundo.ciclo.numero])
+		aviso("%s %d" % ["Noche" if mundo.es_noche() else "Día", mundo.ciclo.numero], mundo.dificultad.nombre)
+	else:
+		aviso("Día 1", "Dificultad: %s" % mundo.dificultad.nombre)
 	_actualizar_inventario()
 
 
@@ -93,11 +100,32 @@ func _crear() -> void:
 	_pausa.pulsado.connect(abrir_pausa)
 	_mapa.icono = Interfaz.icono("mapa")
 	_mapa.pulsado.connect(abrir_mapa)
+	_textura_mapa = mundo.mapa.imagen()
+	_mini.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_mini.size = MINI
+	_mini.draw.connect(_dibujar_mini)
+	_raiz.add_child(_mini)
 	_comer.icono = Interfaz.icono("comida")
 	_comer.pulsado.connect(func() -> void: mundo.jugador.comer())
 	for b in [_atacar, _interactuar, _construir, _pausa, _mapa, _comer]:
 		_raiz.add_child(b)
 
+	_mascota.pulsado.connect(usar_mascota)
+	_mascota.draw.connect(_dibujar_mascota)
+	_mascota.hide()
+	_raiz.add_child(_mascota)
+	_caza.icono = Interfaz.icono("caza")
+	_caza.escala_icono = 2
+	_caza.pulsado.connect(llamar_caza)
+	_caza.draw.connect(_dibujar_caza)
+	_caza.hide()
+	_raiz.add_child(_caza)
+	for i in 3:
+		var b := BotonTactil.crear(Vector2(28, 30), false)
+		b.pulsado.connect(elegir_arma.bind(i))
+		_raiz.add_child(b)
+		_ranuras.append(b)
+	_atacar.draw.connect(_dibujar_carga)
 	_raiz.add_child(_barra)
 	_barra.hide()
 	_piezas_orden = mundo.piezas.values()
@@ -124,11 +152,21 @@ func _acomodar() -> void:
 	_barras.position = Vector2(_margen, 4)
 	_reloj.position = Vector2(floorf(v.x / 2.0) - 40, 3)
 	_pausa.position = Vector2(v.x - _margen - 24, 4)
-	_mapa.position = Vector2(v.x - _margen - 51, 4)
+	# Con minimapa, el botón del mapa es el minimapa mismo.
+	_mini.visible = Juego.minimapa
+	_mini.position = Vector2(v.x - _margen - 28 - MINI.x, 5)
+	_mapa.self_modulate.a = 0.0 if Juego.minimapa else 1.0
+	_mapa.size = MINI if Juego.minimapa else Vector2(24, 24)
+	_mapa.position = _mini.position if Juego.minimapa else Vector2(v.x - _margen - 51, 4)
 	_atacar.position = Vector2(v.x - _margen - 44, v.y - 46)
 	_interactuar.position = Vector2(v.x - _margen - 82, v.y - 36)
+	_mascota.position = Vector2(v.x - _margen - 78, v.y - 74)
+	_caza.position = Vector2(v.x - _margen - 114, v.y - 68)
 	_construir.position = Vector2(v.x - _margen - 38, v.y - 84)
-	_comer.position = Vector2(floorf(v.x / 2.0) - 14, v.y - 33)
+	var x0 := floorf(v.x / 2.0) - 58
+	for i in 3:
+		_ranuras[i].position = Vector2(x0 + i * 29, v.y - 33)
+	_comer.position = Vector2(x0 + 87, v.y - 33)
 	_barra.position = Vector2(maxf(floorf((v.x - 180.0) / 2.0), _margen + 80.0), v.y - 35)
 	_aviso.position = Vector2(0, 36)
 	_aviso.size = Vector2(v.x, 20)
@@ -164,6 +202,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		mundo.jugador.comer()
 	elif event.is_action_pressed("pausa"):
 		abrir_pausa()
+	elif event is InputEventKey and event.pressed and event.physical_keycode == KEY_R:
+		usar_mascota()
+	elif event is InputEventKey and event.pressed and event.physical_keycode == KEY_T:
+		llamar_caza()
+	elif event is InputEventKey and event.pressed and event.physical_keycode in [KEY_1, KEY_2, KEY_3]:
+		elegir_arma(event.physical_keycode - KEY_1)
 
 
 ## Pone o quita la pieza en la casilla tocada. Arrastrar el dedo coloca varias.
@@ -184,14 +228,22 @@ func _obra(pos: Vector2, avisar: bool) -> void:
 
 
 func alternar_construccion() -> void:
+	if not construyendo and mundo.jugador.vehiculo:
+		Sonido.tocar("error")
+		mundo.texto_flotante(mundo.jugador.position, "Bájate para construir", Interfaz.NARANJA)
+		return
 	construyendo = not construyendo
 	_dedo_obra = -1
 	_barra.visible = construyendo
-	for b in [_atacar, _interactuar, _comer]:
+	for b: BotonTactil in [_atacar, _interactuar, _comer] + _ranuras:
 		b.visible = not construyendo
 		b.soltar()
 	mundo.jugador.quiere_atacar = false
 	mundo.jugador.quiere_interactuar = false
+	_mascota.visible = not construyendo and not mundo.jugador.mascota.is_empty()
+	_mascota.soltar()
+	_caza.visible = not construyendo and mundo.jugador.cazas > 0
+	_caza.soltar()
 	_construir.icono = Interfaz.icono("cerrar" if construyendo else "martillo")
 	_construir.queue_redraw()
 	if construyendo:
@@ -221,17 +273,28 @@ func _process(delta: float) -> void:
 	j.mover = _joystick.valor
 	_barras.queue_redraw()
 	_reloj.queue_redraw()
-	if Red.activa:
-		_companeros.queue_redraw()
+	_companeros.queue_redraw()
+	if _mini.visible and Engine.get_process_frames() % 4 == 0:
+		_mini.queue_redraw()
 	_actualizar_estado()
 	_pausa_revision -= delta
 	if _pausa_revision > 0.0:
 		return
 	_pausa_revision = 0.1
 	var o := mundo.objetivo()
-	var nombres := { "levantar": "vida", "recolectar": "mano", "reparar": "reparar", "banco": "martillo" }
+	var nombres := { "subir": "volante", "bajar": "bajar", "levantar": "vida", "abrir": "mano", "tomar": "mano", "comprar": "mano", "adoptar": "mano", "recolectar": "mano", "reparar": "reparar", "banco": "martillo" }
 	var nombre: String = "mano" if o.is_empty() else nombres[o[0]]
-	_interactuar.poner(_icono_fijo(nombre), "", Interfaz.CLARO, o.is_empty())
+	var dibujo: Texture2D = _icono_fijo(nombre)
+	if not o.is_empty() and o[0] == "tomar":
+		dibujo = o[1].arma().textura
+	elif not o.is_empty() and o[0] == "comprar":
+		dibujo = o[1].agua().textura
+	_interactuar.poner(dibujo, "", Interfaz.CLARO, o.is_empty())
+	_actualizar_ranuras()
+	_mascota.visible = not construyendo and not j.mascota.is_empty()
+	_mascota.queue_redraw()
+	_caza.visible = not construyendo and j.cazas > 0
+	_caza.queue_redraw()
 	_revisar_pista()
 	if construyendo:
 		_actualizar_inventario()
@@ -242,6 +305,115 @@ func _icono_fijo(nombre: String) -> AtlasTexture:
 	if not _iconos.has(nombre):
 		_iconos[nombre] = Interfaz.icono(nombre)
 	return _iconos[nombre]
+
+
+func usar_mascota() -> void:
+	var j := mundo.jugador
+	if j.mascota.is_empty() or j.muerto:
+		return
+	if j.pausa_mascota > 0.0:
+		Sonido.tocar("error")
+		return
+	Canal.pedir("mascota")
+
+
+func llamar_caza() -> void:
+	if mundo.jugador.cazas > 0 and not mundo.jugador.muerto:
+		Canal.pedir("caza")
+
+
+func _dibujar_caza() -> void:
+	_caza.draw_arc(Vector2(16, 16), 15.0, 0, TAU, 28, Color(Interfaz.ROJO, 0.55 + 0.45 * sin(Time.get_ticks_msec() / 160.0)), 2.0)
+	if mundo.jugador.cazas > 1:
+		_caza.draw_string(_aviso.get_theme_font("font"), Vector2(22, 29), str(mundo.jugador.cazas), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Interfaz.AMARILLO)
+
+
+func _texto_racha() -> String:
+	return "Ataque aéreo: %d de %d zombies" % [mundo.jugador.racha, mundo.caza.meta]
+
+
+func llego_mascota(d: DatosMascota) -> void:
+	if _aviso == null:
+		return
+	aviso(d.nombre, d.descripcion)
+	Sonido.tocar(d.sonido)
+
+
+## Cara de la mascota, sus usos y la espera.
+func _dibujar_mascota() -> void:
+	var j := mundo.jugador
+	if j.mascota.is_empty():
+		return
+	var d: DatosMascota = mundo.mascotas_datos[j.mascota.id]
+	var lista := j.pausa_mascota <= 0.0
+	_mascota.draw_texture_rect_region(d.textura, Rect2(8, 5, 16, 16), Rect2(0, 0, 16, 16), Color.WHITE if lista else Color(0.5, 0.5, 0.6))
+	if lista:
+		_mascota.draw_arc(Vector2(16, 16), 15.0, 0, TAU, 28, Color(d.color, 0.55 + 0.45 * sin(Time.get_ticks_msec() / 160.0)), 2.0)
+	else:
+		_mascota.draw_arc(Vector2(16, 16), 14.0, -PI / 2.0, -PI / 2.0 + TAU * (1.0 - j.pausa_mascota / d.espera), 24, d.color, 2.0)
+	for i in d.usos:
+		var p := Vector2(16 - d.usos * 2.5 + i * 5, 23)
+		_mascota.draw_rect(Rect2(p, Vector2(4, 4)), Interfaz.OSCURO)
+		_mascota.draw_rect(Rect2(p + Vector2(0.5, 0.5), Vector2(3, 3)), d.color if i < int(j.mascota.usos) else Color("4a4a5a"))
+
+
+func elegir_arma(i: int) -> void:
+	if i <= mundo.jugador.armas.size():
+		Sonido.tocar("boton")
+		Canal.pedir("arma", [i])
+
+
+## Las armas cambiaron: avisa si llegó una nueva.
+func cambio_equipo(antes: Array) -> void:
+	if _aviso == null:
+		return
+	_actualizar_ranuras()
+	var j := mundo.jugador
+	for x in j.armas:
+		if antes.count(x.id) < j.armas.filter(func(y: Dictionary) -> bool: return y.id == x.id).size():
+			var a: DatosArma = mundo.armas[x.id]
+			aviso(a.nombre, a.descripcion)
+			return
+
+
+func _actualizar_ranuras() -> void:
+	var j := mundo.jugador
+	for i in 3:
+		var b := _ranuras[i]
+		var dibujo: Texture2D = null
+		var barra := -1.0
+		if i == 0:
+			dibujo = mundo.armas["bate_clavos" if mundo.mejoras.has("bate_clavos") else "bate"].textura
+		elif i <= j.armas.size():
+			var a: DatosArma = mundo.armas[j.armas[i - 1].id]
+			dibujo = a.textura
+			barra = clampf(float(j.armas[i - 1].usos) / a.usos, 0.0, 1.0)
+		if b.icono != dibujo or b.barra != barra or b.elegido != (i == j.activa):
+			b.icono = dibujo
+			b.barra = barra
+			b.elegido = i == j.activa
+			b.queue_redraw()
+	var actual: Texture2D = _icono_fijo("golpe") if j.activa == 0 else j.arma_actual().textura
+	var toca := j.vehiculo != null and j.vehiculo.accion(j) == "claxon"
+	if toca:
+		actual = _icono_fijo("claxon")
+	if _atacar.icono != actual:
+		_atacar.icono = actual
+		_atacar.escala_icono = 2 if j.activa == 0 or toca else 1
+	_atacar.queue_redraw()
+
+
+## Puntos sobre el botón: golpes que faltan para la habilidad de la espada.
+func _dibujar_carga() -> void:
+	var j := mundo.jugador
+	if j.activa == 0 or j.activa > j.armas.size() or (j.vehiculo and j.vehiculo.accion(j) != "atacar"):
+		return
+	var cada := j.arma_actual().golpes_especial
+	for i in cada:
+		var lleno: bool = i < int(j.armas[j.activa - 1].get("carga", 0))
+		var p := Vector2(20 - cada * 3 + i * 6, 30)
+		_atacar.draw_rect(Rect2(p - Vector2(1, 1), Vector2(6, 6)), Interfaz.OSCURO)
+		_atacar.draw_rect(Rect2(p, Vector2(4, 4)), j.arma_actual().color if lleno else Color("4a4a5a"))
 
 
 func _actualizar_inventario() -> void:
@@ -303,7 +475,7 @@ func _dibujar_costos(capa: Control) -> void:
 
 func _dibujar_barras() -> void:
 	var j := mundo.jugador
-	var datos := [["vida", j.vida / j.vida_maxima, Color("b3202a")], ["hambre", j.hambre / 100.0, Color("c08040")]]
+	var datos := [["vida", j.vida / j.tope_vida(), Color("b3202a")], ["hambre", j.hambre / 100.0, Color("c08040")]]
 	for i in 2:
 		var y := i * 13
 		var p: float = datos[i][1]
@@ -312,10 +484,88 @@ func _dibujar_barras() -> void:
 		_barras.draw_rect(Rect2(15, y + 4, 50, 5), Interfaz.FONDO)
 		var parpadea := p < 0.25 and fmod(Time.get_ticks_msec() / 250.0, 2.0) < 1.0
 		_barras.draw_rect(Rect2(15, y + 4, ceilf(50 * p), 5), Color.WHITE if parpadea else datos[i][2])
+	for i in j.aguas.size():
+		_barras.draw_texture(mundo.aguas[j.aguas[i]].textura, Vector2(i * 13, 69))
+	if j.vehiculo:
+		_dibujar_tablero(j.vehiculo)
 	if j.con_frio:
 		var f := _aviso.get_theme_font("font")
 		_barras.draw_string_outline(f, Vector2(69, 22), "Frío", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, 2, Interfaz.OSCURO)
 		_barras.draw_string(f, Vector2(69, 22), "Frío", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color("9ac8f0"))
+
+
+## Aguante y gasolina de lo que se maneja.
+func _dibujar_tablero(v: Vehiculo) -> void:
+	var o := Vector2(0, 83)
+	_barras.draw_texture(_icono_fijo(v.datos.icono), o)
+	var y := o.y + 1
+	for x in [[v.vida, v.datos.vida, Color("8a94a0")], [v.gas, v.datos.tanque, Interfaz.AMARILLO]]:
+		if x[1] <= 0.0:
+			continue
+		var p: float = clampf(x[0] / x[1], 0.0, 1.0)
+		_barras.draw_rect(Rect2(14, y, 52, 5), Interfaz.OSCURO)
+		_barras.draw_rect(Rect2(15, y + 1, ceilf(50.0 * p), 3), Interfaz.ROJO if p < 0.2 else x[2])
+		y += 6
+
+
+func subio(v: Vehiculo) -> void:
+	if _aviso == null:
+		return
+	if construyendo:
+		alternar_construccion()
+	aviso(v.datos.nombre, v.datos.descripcion)
+
+
+## Lo que rodea al jugador. Tocarlo abre el mapa completo.
+func _dibujar_mini() -> void:
+	var visto := mundo.presa_cercana(mundo.jugador.position) if mundo.jugador.estado == Jugador.Estado.FUERA else null
+	var yo := (visto if visto else mundo.jugador).position / Mundo.T
+	var o := (yo - MINI / 2.0).clamp(Vector2.ZERO, Vector2(mundo.tamano) - MINI).floor()
+	_mini.draw_rect(Rect2(Vector2(-2, -2), MINI + Vector2(4, 4)), Interfaz.OSCURO)
+	_mini.draw_rect(Rect2(Vector2(-1, -1), MINI + Vector2(2, 2)), Color("6f7482"))
+	_mini.draw_texture_rect_region(_textura_mapa, Rect2(Vector2.ZERO, MINI), Rect2(o, MINI))
+	if mundo.es_noche():
+		_mini.draw_rect(Rect2(Vector2.ZERO, MINI), Color(0.05, 0.05, 0.2, 0.4))
+	var dentro := Rect2(Vector2.ZERO, MINI - Vector2.ONE)
+	for c: Vector2i in mundo.estructuras:
+		if dentro.has_point(Vector2(c) - o):
+			_mini.draw_rect(Rect2(Vector2(c) - o, Vector2.ONE), Color("f0c88a"))
+	for z in mundo.zombies:
+		if z.estado != Zombie.Estado.INACTIVO and z.estado != Zombie.Estado.MURIENDO:
+			var p := (z.position / Mundo.T - o).floor()
+			if dentro.has_point(p):
+				_mini.draw_rect(Rect2(p, Vector2(2, 2)), Interfaz.ROJO)
+	for h: Hallazgo in mundo.hallazgos.lista.values():
+		if h.marca or (h.tipo == "carrito" and h.movido):
+			_punto_mini(h.position / Mundo.T - o, Interfaz.AMARILLO if h.marca else h.agua().color, h.marca)
+	for v: Vehiculo in mundo.vehiculos.lista.values():
+		if v.visto and v.ocupantes.is_empty():
+			_punto_mini(v.position / Mundo.T - o, Color("7ad0f0"), false)
+	for j: Jugador in mundo.jugadores.values():
+		if not j.es_local:
+			_punto_mini(j.position / Mundo.T - o, Red.COLORES[j.color], true)
+	var b := mundo.base()
+	if b.is_finite():
+		# Casita: si queda lejos, se pega a la orilla del lado de la base.
+		var p := (b / Mundo.T - o).clamp(Vector2(3, 3), MINI - Vector2(4, 4)).floor()
+		_mini.draw_rect(Rect2(p - Vector2(3, 3), Vector2(7, 7)), Interfaz.OSCURO)
+		_mini.draw_rect(Rect2(p + Vector2(0, -2), Vector2(1, 1)), Interfaz.ROJO)
+		_mini.draw_rect(Rect2(p + Vector2(-1, -1), Vector2(3, 1)), Interfaz.ROJO)
+		_mini.draw_rect(Rect2(p + Vector2(-2, 0), Vector2(5, 1)), Interfaz.ROJO)
+		_mini.draw_rect(Rect2(p + Vector2(-1, 1), Vector2(3, 2)), Color.WHITE)
+	var m := (yo - o).floor()
+	_mini.draw_rect(Rect2(m - Vector2(1, 1), Vector2(4, 4)), Interfaz.OSCURO)
+	_mini.draw_rect(Rect2(m, Vector2(2, 2)), Color.WHITE)
+
+
+func _punto_mini(p: Vector2, color: Color, en_orilla: bool) -> void:
+	if en_orilla:
+		p = p.clamp(Vector2(1, 1), MINI - Vector2(2, 2))
+	elif not Rect2(Vector2.ONE, MINI - Vector2(2, 2)).has_point(p):
+		return
+	p = p.floor()
+	_mini.draw_rect(Rect2(p - Vector2(1, 1), Vector2(4, 4)), Interfaz.OSCURO)
+	_mini.draw_rect(Rect2(p, Vector2(2, 2)), color)
 
 
 func _dibujar_reloj() -> void:
@@ -333,13 +583,25 @@ func _dibujar_reloj() -> void:
 	var color := Color("7d93c8") if noche else (Interfaz.NARANJA if c.fase == Ciclo.Fase.ATARDECER else Interfaz.AMARILLO)
 	_reloj.draw_rect(Rect2(9, 13, ceilf(62 * (1.0 - c.avance())), 3), color)
 	_reloj.draw_texture(_icono_fijo("luna" if noche else "sol"), Vector2(-6, 8))
+	# Vida de los titanes.
+	var y := 21.0
+	for z in mundo.zombies:
+		if z.datos and z.datos.jefe and z.estado in [Zombie.Estado.PERSEGUIR, Zombie.Estado.VAGAR]:
+			_reloj.draw_rect(Rect2(-10, y, 100, 6), Interfaz.OSCURO)
+			_reloj.draw_rect(Rect2(-9, y + 1, ceilf(98.0 * z.fraccion), 4), z.datos.color.lerp(Interfaz.ROJO, 0.6))
+			_reloj.draw_string_outline(f, Vector2(-20, y + 14), z.datos.nombre, HORIZONTAL_ALIGNMENT_CENTER, 120, 8, 2, Interfaz.OSCURO)
+			_reloj.draw_string(f, Vector2(-20, y + 14), z.datos.nombre, HORIZONTAL_ALIGNMENT_CENTER, 120, 8, Interfaz.CLARO)
+			y += 17.0
 
 
 ## Flechas en la orilla hacia los compañeros, y su vida debajo del botón de pausa.
 func _dibujar_companeros() -> void:
 	var f := _aviso.get_theme_font("font")
 	var v := get_viewport().get_visible_rect().size
-	var y := 38.0
+	var y := 60.0 if Juego.minimapa else 38.0
+	var b := mundo.base()
+	if b.is_finite() and not _ventana:
+		_en_la_orilla(b, Interfaz.AMARILLO, _icono_fijo("casa"), "%d m" % roundi(b.distance_to(mundo.jugador.position) / Mundo.T))
 	# De dónde viene la horda.
 	if mundo.ciclo.fase in [Ciclo.Fase.ATARDECER, Ciclo.Fase.NOCHE] and not _ventana:
 		for i in mundo.accesos:
@@ -355,25 +617,30 @@ func _dibujar_companeros() -> void:
 		if j.muerto:
 			_companeros.draw_rect(Rect2(x + 29, y + 3, ceilf(30.0 * j.desangre / j.segundos_caido), 2), Interfaz.NARANJA)
 		else:
-			_companeros.draw_rect(Rect2(x + 29, y + 3, ceilf(30.0 * j.vida / 100.0), 2), Color("b3202a"))
+			_companeros.draw_rect(Rect2(x + 29, y + 3, ceilf(30.0 * clampf(j.vida / j.tope_vida(), 0.0, 1.0)), 2), Color("b3202a"))
 		y += 17
 		_en_la_orilla(j.position, Interfaz.ROJO if j.estado == Jugador.Estado.CAIDO else c)
 
 
-## Flecha en la orilla de la pantalla hacia un punto que no se ve.
-func _en_la_orilla(punto: Vector2, color: Color, icono: Texture2D = null) -> void:
+## Flecha alrededor del jugador hacia un punto que no se ve.
+func _en_la_orilla(punto: Vector2, color: Color, icono: Texture2D = null, texto := "") -> void:
 	var v := get_viewport().get_visible_rect().size
 	var p := mundo.get_canvas_transform() * punto
 	if Rect2(Vector2.ZERO, v).has_point(p):
 		return
-	var d := v / 2.0 - Vector2(16, 16)
+	# Un óvalo alrededor del jugador: así no queda detrás de los botones ni de las barras.
 	var dir := p - v / 2.0
-	var borde := v / 2.0 + dir * minf(d.x / maxf(absf(dir.x), 0.01), d.y / maxf(absf(dir.y), 0.01))
+	var borde := v / 2.0 + dir.normalized() * Vector2(v.x / 2.0 - 62.0, v.y / 2.0 - 40.0)
 	var a := dir.normalized()
 	var lado := a.orthogonal() * 4.0
 	_companeros.draw_colored_polygon(PackedVector2Array([borde + a * 10.0, borde + a * 2.0 + lado, borde + a * 2.0 - lado]), color)
 	if icono:
 		_companeros.draw_texture(icono, (borde - a * 7.0 - Vector2(6, 6)).floor())
+	if texto != "":
+		var f := _aviso.get_theme_font("font")
+		var t := (borde - a * 20.0 + Vector2(-20, 3)).floor()
+		_companeros.draw_string_outline(f, t, texto, HORIZONTAL_ALIGNMENT_CENTER, 40, 8, 2, Interfaz.OSCURO)
+		_companeros.draw_string(f, t, texto, HORIZONTAL_ALIGNMENT_CENTER, 40, 8, color)
 
 
 func _actualizar_estado() -> void:
@@ -383,9 +650,9 @@ func _actualizar_estado() -> void:
 		texto = "Esperando a %s..." % Red.nombre_de(1)
 	elif not mundo.sincronizado:
 		texto = "Entrando a la partida..."
-	elif Red.activa and j.estado == Jugador.Estado.CAIDO:
+	elif (Red.activa or j.renace > 0.0) and j.estado == Jugador.Estado.CAIDO:
 		if j.rescate > 0.5:
-			texto = "Te están levantando..."
+			texto = "Te estás levantando..."
 		else:
 			texto = "Estás en el suelo. Que alguien te levante\n%d" % ceili(j.desangre)
 	elif j.estado == Jugador.Estado.FUERA:
@@ -416,14 +683,14 @@ func aviso(texto: String, detalle := "") -> void:
 	_aviso.text = texto
 	_aviso.modulate.a = 1.0
 	_aviso_tween = create_tween()
-	_aviso_tween.tween_interval(3.5 if detalle.begins_with("Vienen") else 2.0)
+	_aviso_tween.tween_interval(3.5 if detalle.length() > 14 else 2.0)
 	_aviso_tween.tween_property(_aviso, "modulate:a", 0.0, 0.6)
 
 
 ## Pistas del primer día: cada una se quita al cumplirla.
 func _revisar_pista() -> void:
 	var j := mundo.jugador
-	if mundo.ciclo.fase != Ciclo.Fase.DIA or mundo.ciclo.numero > 1 or _paso_pista > 4:
+	if mundo.ciclo.fase != Ciclo.Fase.DIA or mundo.ciclo.numero > 1 or _paso_pista > 5:
 		_pista.text = ""
 		return
 	match _paso_pista:
@@ -442,6 +709,9 @@ func _revisar_pista() -> void:
 		4:
 			_pista.text = "Busca chatarra en autos para el banco y las trampas"
 			if mundo.hay_banco(): _paso_pista = 5
+		5:
+			_pista.text = "Busca cajas que destellan: esconden armas"
+			if not j.armas.is_empty(): _paso_pista = 6
 
 
 # --- Ventanas ---------------------------------------------------------------------
@@ -449,7 +719,7 @@ func _revisar_pista() -> void:
 func _abrir(titulo: String, lineas: Array, botones: Array, color := Interfaz.CLARO) -> void:
 	cerrar_ventana()
 	_joystick.soltar()
-	for b in [_atacar, _interactuar, _construir, _pausa, _mapa, _comer]:
+	for b in [_atacar, _interactuar, _construir, _pausa, _mapa, _comer, _mascota, _caza]:
 		b.soltar()
 	mundo.jugador.quiere_atacar = false
 	mundo.jugador.quiere_interactuar = false
@@ -467,7 +737,9 @@ func _abrir(titulo: String, lineas: Array, botones: Array, color := Interfaz.CLA
 	sombra.color = Color(0.05, 0.04, 0.08, 0.65)
 	sombra.size = v
 	_ventana.add_child(sombra)
-	var alto := 34 + lineas.size() * 11 + 30
+	var columnas := botones.size() if botones.size() < 4 else 2
+	var filas := ceili(float(botones.size()) / maxi(columnas, 1))
+	var alto := 34 + lineas.size() * 11 + 2 + filas * 28
 	var panel := Panel.new()
 	panel.add_theme_stylebox_override("panel", Interfaz.caja(Interfaz.FONDO, Color("6f7482")))
 	panel.size = Vector2(220, alto)
@@ -484,11 +756,11 @@ func _abrir(titulo: String, lineas: Array, botones: Array, color := Interfaz.CLA
 		panel.add_child(l)
 		l.size = Vector2(220, 10)
 		l.position = Vector2(0, 31 + i * 11)
-	var ancho := (212 - (botones.size() - 1) * 4) / botones.size()
+	var ancho := (212 - (columnas - 1) * 4) / columnas
 	for i in botones.size():
 		var b := BotonTactil.crear(Vector2(ancho, 24), false)
 		b.texto = botones[i][0]
-		b.position = Vector2(4 + i * (ancho + 4), alto - 28)
+		b.position = Vector2(4 + i % columnas * (ancho + 4), alto - 28 * (filas - i / columnas))
 		b.soltado.connect(func() -> void:
 			Sonido.tocar("boton")
 			botones[i][1].call())
@@ -512,8 +784,6 @@ func abrir_mapa() -> void:
 	_abrir("", [], [["Cerrar", cerrar_ventana]])
 	for n in _ventana.get_children():
 		n.queue_free()
-	if _textura_mapa == null:
-		_textura_mapa = mundo.mapa.imagen()
 	var hoja := Control.new()
 	hoja.set_anchors_preset(Control.PRESET_FULL_RECT)
 	hoja.draw.connect(_dibujar_mapa.bind(hoja))
@@ -523,17 +793,37 @@ func abrir_mapa() -> void:
 	reloj.autostart = true
 	reloj.timeout.connect(hoja.queue_redraw)
 	_ventana.add_child(reloj)
-	# Tocar en cualquier parte lo cierra.
-	var todo := BotonTactil.crear(get_viewport().get_visible_rect().size)
-	todo.modulate.a = 0.0
-	todo.soltado.connect(cerrar_ventana)
-	_ventana.add_child(todo)
+	# Se arrastra con el dedo; tocar sin arrastrar lo cierra.
+	_vista_mapa = mundo.jugador.position / 8.0
+	_arrastre = 0.0
+	hoja.gui_input.connect(_mover_mapa.bind(hoja))
+	hoja.mouse_filter = Control.MOUSE_FILTER_STOP
+
+
+var _vista_mapa := Vector2.ZERO ## Punto del mapa al centro de la pantalla, en píxeles del dibujo
+var _arrastre := 0.0
+var _dedo_mapa := Vector2.ZERO
+
+func _mover_mapa(event: InputEvent, hoja: Control) -> void:
+	if event is InputEventScreenDrag:
+		_vista_mapa -= event.position - _dedo_mapa
+		_arrastre += event.position.distance_to(_dedo_mapa)
+		_dedo_mapa = event.position
+		hoja.queue_redraw()
+	elif event is InputEventScreenTouch and event.pressed:
+		_arrastre = 0.0
+		_dedo_mapa = event.position
+	elif event is InputEventScreenTouch and _arrastre < 6.0:
+		cerrar_ventana()
 
 
 func _dibujar_mapa(hoja: Control) -> void:
 	var v := get_viewport().get_visible_rect().size
 	var tam := Vector2(mundo.tamano) * 2.0
-	var o := ((v - tam) / 2.0).floor()
+	# Si no cabe, se queda dentro de sus orillas.
+	var mitad := (v / 2.0 - Vector2(8, 8)).min(tam / 2.0)
+	_vista_mapa = _vista_mapa.clamp(mitad, tam - mitad)
+	var o := (v / 2.0 - _vista_mapa).floor()
 	var f := _aviso.get_theme_font("font")
 	hoja.draw_rect(Rect2(Vector2.ZERO, v), Color(0.05, 0.04, 0.08, 0.8))
 	hoja.draw_rect(Rect2(o - Vector2(3, 3), tam + Vector2(6, 6)), Color("6f7482"))
@@ -542,7 +832,7 @@ func _dibujar_mapa(hoja: Control) -> void:
 	for c: Vector2i in mundo.estructuras:
 		hoja.draw_rect(Rect2(o + Vector2(c) * 2.0, Vector2(2, 2)), Color("e0b070"))
 	for e: Estructura in mundo.estructuras.values():
-		if e.datos.luz > 0.0:
+		if e.datos.luz > 0.0 and e.position != mundo.base():
 			hoja.draw_texture(_icono_fijo("fogata"), (o + e.position / 8.0 - Vector2(6, 8)).floor())
 	for i in mundo.mapa.zonas.size():
 		var z: Dictionary = mundo.mapa.zonas[i]
@@ -550,10 +840,21 @@ func _dibujar_mapa(hoja: Control) -> void:
 			continue
 		var visto := mundo.zonas_vistas.has(i)
 		var p := o + Vector2(z.rect.get_center()) * 2.0 + Vector2(-50, 3)
-		p.x = clampf(p.x, o.x - 30.0, o.x + tam.x - 72.0)
+		p.x = clampf(p.x, o.x - 12.0, o.x + tam.x - 88.0)
 		var nombre: String = z.nombre if visto else "?"
 		hoja.draw_string_outline(f, p.floor(), nombre, HORIZONTAL_ALIGNMENT_CENTER, 100, 8, 2, Interfaz.OSCURO)
 		hoja.draw_string(f, p.floor(), nombre, HORIZONTAL_ALIGNMENT_CENTER, 100, 8, (Interfaz.CLARO if z.peligro < 3 else Interfaz.NARANJA) if visto else Color("9aa0a8"))
+	for h: Hallazgo in mundo.hallazgos.lista.values():
+		if h.marca:
+			hoja.draw_texture(_icono_fijo("meteoro" if h.tipo == "crater" else ("vida" if h.tipo == "mascota" else "estrella")), (o + h.position / 8.0 - Vector2(6, 6)).floor())
+	for x: Vehiculo in mundo.vehiculos.lista.values():
+		if x.visto:
+			hoja.draw_texture(_icono_fijo(x.datos.icono), (o + x.position / 8.0 - Vector2(6, 6)).floor())
+	if mundo.base().is_finite():
+		hoja.draw_texture(_icono_fijo("casa"), (o + mundo.base() / 8.0 - Vector2(6, 8)).floor())
+	var guia := "Arrastra para ver todo. Toca para cerrar"
+	hoja.draw_string_outline(f, Vector2(0, v.y - 5), guia, HORIZONTAL_ALIGNMENT_CENTER, v.x, 8, 2, Interfaz.OSCURO)
+	hoja.draw_string(f, Vector2(0, v.y - 5), guia, HORIZONTAL_ALIGNMENT_CENTER, v.x, 8, Interfaz.AMARILLO)
 	for i in mundo.accesos:
 		hoja.draw_texture(_icono_fijo("calavera"), (o + Vector2(mundo.mapa.accesos[i].celda) * 2.0 - Vector2(6, 6)).floor())
 	for j: Jugador in mundo.jugadores.values():
@@ -568,11 +869,19 @@ func abrir_pausa() -> void:
 	var nota := "Se guarda sola en cada amanecer."
 	if Red.activa:
 		nota = "En grupo el juego sigue corriendo." if not mundo.es_servidor else "Si sales, se cierra la sala para todos."
-	_abrir("Pausa", [nota], [
+	if Red.codigo != "":
+		nota = "Código para entrar: %s" % Red.codigo
+	_abrir("Pausa", ["Dificultad: %s" % mundo.dificultad.nombre, _texto_racha(), nota], [
 		["Seguir", cerrar_ventana],
 		["Sonido: sí" if Juego.sonido_activo else "Sonido: no", func() -> void:
 			Juego.sonido_activo = not Juego.sonido_activo
 			Juego.guardar_ajustes()
+			cerrar_ventana()
+			abrir_pausa()],
+		["Minimapa: sí" if Juego.minimapa else "Minimapa: no", func() -> void:
+			Juego.minimapa = not Juego.minimapa
+			Juego.guardar_ajustes()
+			_acomodar()
 			cerrar_ventana()
 			abrir_pausa()],
 		["Salir" if Red.activa else "Menú", Juego.ir_al_menu],
@@ -590,8 +899,14 @@ func mostrar_recuento(nuevo_record: bool) -> void:
 			danadas += 1
 	lineas.append("Piezas por reparar: %d" % danadas)
 	for t: DatosZombie in mundo.tipos_zombie.values():
-		if t.desde_noche == c.numero + 1:
+		if not t.jefe and c.numero + 1 == mundo.primera_noche(t):
 			lineas.append("Hoy en la noche llega: %s" % t.nombre)
+	var grandes := mundo.titanes_de(c.numero + 1)
+	if not grandes.is_empty():
+		lineas.append("¡Prepárate! En la noche viene un %s" % grandes[0].nombre)
+	lineas.append(_texto_racha())
+	if mundo.es_servidor:
+		lineas.append("Mascota segura en %d zombies o menos" % mundo.mascotas.faltan())
 	if nuevo_record:
 		lineas.append("¡Nuevo récord!")
 	_abrir("Noche %d superada" % c.numero, lineas, [["Empezar el día", func() -> void:
@@ -608,8 +923,9 @@ func mostrar_final(n: int, nuevo_record: bool) -> void:
 	elif Red.activa:
 		botones = [["Salir", Juego.ir_al_menu]]
 	_abrir("Los alcanzaron" if Red.activa else "Te alcanzaron", [
+		"Dificultad: %s" % mundo.dificultad.nombre,
 		"Noches sobrevividas: %d" % n,
-		"¡Nuevo récord!" if nuevo_record else "Récord%s: %d" % [" en grupo" if Red.activa else "", Juego.record_actual()],
+		"¡Nuevo récord!" if nuevo_record else "Récord%s en %s: %d" % [" en grupo" if Red.activa else "", mundo.dificultad.nombre, Juego.record_actual()],
 		"Zombies eliminados: %d" % mundo.muertos_total,
 	] + (["Espera a que %s empiece otra" % Red.nombre_de(1)] if Red.activa and not mundo.es_servidor else []), botones, Interfaz.ROJO)
 

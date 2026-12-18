@@ -1,0 +1,16 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/datos/datos_mascota.gd" id="1"]
+[ext_resource type="Texture2D" path="res://arte/mascota_tortuga.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+textura = ExtResource("2")
+id = "tortuga"
+nombre = "Tortuga Zen"
+descripcion = "Detiene a todos 7 segundos"
+pista = "Una caja muy tranquila"
+voz = "ommm"
+sonido = "gong"
+dura = 1.0
+color = Color(0.722, 0.816, 0.478, 1)

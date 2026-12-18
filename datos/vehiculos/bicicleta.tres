@@ -1,0 +1,19 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/datos/datos_vehiculo.gd" id="1"]
+[ext_resource type="Texture2D" path="res://arte/vehiculo_bicicleta.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+textura = ExtResource("2")
+id = "bicicleta"
+nombre = "Bicicleta"
+descripcion = "Silenciosa. Si chocas con un zombie, te caes"
+icono = "bicicleta"
+cuantos = 4
+velocidad = 124.0
+fuera_de_calle = 0.8
+aceleracion = 190.0
+asientos = 1
+alto = 5.0
+sonido = "timbre"

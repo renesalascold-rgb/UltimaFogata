@@ -1,0 +1,22 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/datos/datos_arma.gd" id="1"]
+[ext_resource type="Texture2D" path="res://arte/arma_gatos.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+textura = ExtResource("2")
+id = "gatos"
+nombre = "Lanzagatos"
+descripcion = "Avienta gatos que se echan pedos: marean y lastiman"
+rareza = 2
+tipo = "gato"
+dano = 6
+alcance = 120.0
+pausa = 1.1
+usos = 18
+color = Color(0.776, 0.910, 0.416, 1)
+sonido = "maullido"
+radio = 38.0
+velocidad = 120.0
+ruido = 90.0

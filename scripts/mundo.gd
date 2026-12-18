@@ -12,6 +12,9 @@ const ESCENA_RECURSO := preload("res://escenas/punto_recurso.tscn")
 const ALCANCE_CONSTRUIR := 5.5 ## Casillas
 const RUTAS_POR_CUADRO := 4
 const FOTOS_POR_SEGUNDO := 15.0
+const TROZO := 12 ## Casillas por lado de cada trozo del mapa que se muestra u oculta
+const CERCA_ZONA := 560.0 ## De día, los zombies sueltos aparecen y se retiran según esta distancia
+@export var calma_inicial: Array[float] = [0.45, 0.65, 0.85, 1.0] ## Zombies sueltos en los primeros días
 @export var mochila := 20 ## Tope de cada recurso
 @export var mochila_grande := 35
 @export var mochila_por_companero := 10 ## El almacén es del grupo: crece con cada jugador
@@ -26,6 +29,13 @@ var piezas := {}
 var tipos_zombie := {}
 var tipos_recurso := {}
 var recetas := {}
+var armas := {}
+var aguas := {}
+var mascotas_datos := {}
+var vehiculos_datos := {}
+static var SIN_SOMBRA := _sin_sombra()
+var dificultad: DatosDificultad
+var equipos := {} ## Armas y aguas de quien se fue, por nombre, por si vuelve
 var mapa: Mapa
 var tamano := Vector2i.ZERO ## Del mapa, en casillas
 var accesos: Array[int] = [] ## Por dónde llega la horda esta noche (índices de mapa.accesos)
@@ -34,16 +44,31 @@ var estructuras := {} ## Vector2i → Estructura
 var recursos := {} ## Vector2i → PuntoRecurso
 var zombies: Array[Zombie] = []
 var rutas := {} ## id del tipo de zombie → AStarGrid2D
+var autor: Jugador ## Quién está haciendo el daño en este momento, para contarle el zombie
 var muertos_noche := 0
 var muertos_total := 0
 var piezas_perdidas := 0
+var solidos := PackedByteArray() ## Por casilla: 0 libre, 1 pared u objeto, 2 pieza que bloquea
+var vivos := 0 ## Zombies vivos, contados junto con la malla
+var _malla := {} ## Casilla → zombies que están ahí; se rehace varias veces por segundo
+var _cuadriculas := {} ## costo de muro → AStarGrid2D
 var _cola_rutas: Array[Zombie] = []
+var _en_cola := {}
 var _pendientes: Array[int] = [] ## Zombies por oleada que faltan por salir
 var _por_salir := 0
+var _titanes: Array[DatosZombie] = [] ## Los que faltan por salir esta noche
 var _pausa_salida := 0.0
 var _sacudida := 0.0
 var _adornos := {} ## Casillas con farolas, bancas, lápidas...
 var _farolas: Array[PointLight2D] = []
+var _trozos := {} ## Vector2i → nodos quietos (árboles, muebles); solo se dibujan los cercanos
+var _trozo_actual := Vector2i(-99, -99)
+var _alcance := PackedByteArray() ## 1 en las casillas a las que se llega caminando desde el inicio
+var _por_poblar := {} ## zona → zombies sueltos que saldrán cuando alguien se acerque
+var _pausa_poblar := 0.0
+var _caminos := {} ## acceso → [camino, cuándo]: la ruta de la horda no se recalcula por cada zombie
+var _base := Vector2.INF
+var _base_hasta := 0
 var _zona_actual := -2
 var _pausa_zona := 0.0
 var _noche_limpia := 0.0
@@ -52,6 +77,8 @@ var _pausa_vidas := 0.0
 var _pausa_foto := 0.0
 var _listos_dia := {}
 var _terminada := false
+var _mi_racha := [0, 0]
+var _prueba := false ## Truco del menú: la primera noche trae un titán
 
 @onready var suelo: TileMapLayer = $Suelo
 @onready var detalles: TileMapLayer = $Detalles
@@ -63,6 +90,11 @@ var _terminada := false
 @onready var ciclo: Ciclo = $Ciclo
 @onready var camara: Camera2D = Camera2D.new()
 @onready var hud: Hud = $Hud
+@onready var combate: Combate = $Combate
+@onready var hallazgos: Hallazgos = $Hallazgos
+@onready var mascotas: Mascotas = $Mascotas
+@onready var vehiculos: Vehiculos = $Vehiculos
+@onready var caza: Caza = $Caza
 
 
 static func a_celda(p: Vector2) -> Vector2i:
@@ -78,6 +110,17 @@ func _ready() -> void:
 	tipos_zombie = Juego.cargar_datos("res://datos/zombies")
 	tipos_recurso = Juego.cargar_datos("res://datos/recursos")
 	recetas = Juego.cargar_datos("res://datos/recetas")
+	armas = Juego.cargar_datos("res://datos/armas")
+	aguas = Juego.cargar_datos("res://datos/aguas")
+	dificultad = Juego.dificultades[Juego.dificultad]
+	ciclo.dificultad = dificultad
+	combate.mundo = self
+	hallazgos.mundo = self
+	mascotas_datos = Juego.cargar_datos("res://datos/mascotas")
+	mascotas.mundo = self
+	vehiculos_datos = Juego.cargar_datos("res://datos/vehiculos")
+	vehiculos.mundo = self
+	caza.mundo = self
 	es_servidor = Red.soy_anfitrion()
 	sincronizado = es_servidor
 	ciclo.replica = not es_servidor
@@ -96,15 +139,27 @@ func _ready() -> void:
 	var guardada := Juego.leer_partida() if es_servidor and Juego.cargar_partida else {}
 	var yo := Red.mi_id()
 	crear_jugador(yo, _ficha(yo, centro(mapa.inicio)))
+	jugador.racha = Juego.racha
+	jugador.cazas = Juego.cazas
 	camara.make_current()
 	if not guardada.is_empty():
 		_restaurar(guardada)
 		jugador.position = Vector2(guardada.x, guardada.y)
 		jugador.vida = guardada.vida
 		jugador.hambre = guardada.hambre
+		jugador.imponer_equipo(equipos.get("anfitrion", {}))
 	hud.iniciar(self)
 	if es_servidor:
 		_zombies_sueltos()
+		if guardada.is_empty():
+			hallazgos.amanecer(1)
+			vehiculos.amanecer(1)
+		if Juego.regalo:
+			Juego.regalo = false
+			mascotas.soltar(jugador.position + Vector2(24, 0))
+			vehiculos.poner("moto", jugador.position + Vector2(-28, 0))
+			jugador.cazas = maxi(jugador.cazas, 1)
+			_prueba = true
 		# Los que cargaron más rápido que el anfitrión.
 		for id in Red.listos:
 			entra(id)
@@ -126,7 +181,10 @@ func _exit_tree() -> void:
 
 func _ficha(id: int, pos: Vector2) -> Dictionary:
 	var datos: Dictionary = Red.jugadores.get(id, { "nombre": Juego.nombre, "color": 0 })
-	return { "nombre": datos.nombre, "color": datos.color, "pos": pos }
+	var f := { "nombre": datos.nombre, "color": datos.color, "pos": pos, "equipo": {} }
+	if jugadores.has(id):
+		f.equipo = jugadores[id].equipo()
+	return f
 
 
 func crear_jugador(id: int, ficha: Dictionary) -> Jugador:
@@ -154,10 +212,13 @@ func quitar_jugador(id: int) -> void:
 	var j: Jugador = jugadores.get(id)
 	if j == null or j.es_local:
 		return
+	if es_servidor:
+		vehiculos.bajar(j)
 	jugadores.erase(id)
 	ciclo.jugadores = jugadores.size()
 	if sincronizado:
 		hud.aviso("%s se fue" % j.nombre)
+	mascotas.quitar(j)
 	j.queue_free()
 	inventario_cambiado.emit()
 
@@ -165,6 +226,7 @@ func quitar_jugador(id: int) -> void:
 ## Anfitrión: un cliente ya cargó el mapa.
 func entra(id: int) -> void:
 	var j := crear_jugador(id, _ficha(id, _lugar_libre()))
+	j.imponer_equipo(equipos.get(j.nombre, {}))
 	if _terminada:
 		j.estado = Jugador.Estado.FUERA
 	var d := _empaquetar()
@@ -180,6 +242,8 @@ func entra(id: int) -> void:
 
 ## Anfitrión: alguien se desconectó.
 func sale(id: int) -> void:
+	if jugadores.has(id):
+		equipos[jugadores[id].nombre] = jugadores[id].equipo().duplicate(true)
 	quitar_jugador(id)
 	Canal.sale(id)
 	revisar_derrota()
@@ -189,12 +253,17 @@ func sale(id: int) -> void:
 ## Cliente: llega la partida completa.
 func recibir_estado(d: Dictionary) -> void:
 	_restaurar(d)
+	_mi_racha = [Juego.racha, Juego.cazas] # Antes de que la copia del anfitrión la pise
 	for id in d.jugadores:
 		var j := crear_jugador(id, d.jugadores[id])
 		j.fijar_posicion(d.jugadores[id].pos)
+		j.imponer_equipo(d.jugadores[id].equipo)
+	vehiculos.reacomodar(d.vehiculos)
 	ciclo.imponer(int(d.numero), int(d.fase), d.tiempo, false)
 	sincronizado = true
 	hud.al_sincronizar()
+	if jugador.racha == 0 and jugador.cazas == 0 and (_mi_racha[0] > 0 or _mi_racha[1] > 0):
+		Canal.pedir("mi_racha", _mi_racha)
 
 
 func _lugar_libre() -> Vector2:
@@ -279,8 +348,15 @@ func imponer_almacen(nuevo: Dictionary, lista: Array) -> void:
 func _crear_mapa() -> void:
 	mapa = Mapa.new("res://datos/mapa.txt")
 	tamano = mapa.tamano
+	solidos.resize(tamano.x * tamano.y)
+	# Los tipos que rodean muros igual comparten cuadrícula: ahorra memoria y tiempo de carga.
 	for id in tipos_zombie:
+		var costo: float = tipos_zombie[id].costo_muro
+		if _cuadriculas.has(costo):
+			rutas[id] = _cuadriculas[costo]
+			continue
 		var a := AStarGrid2D.new()
+		_cuadriculas[costo] = a
 		a.region = Rect2i(Vector2i.ZERO, tamano)
 		a.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 		a.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
@@ -307,6 +383,7 @@ func _crear_mapa() -> void:
 				_poner_recurso(cosa, c)
 			elif cosa is DatosAdorno:
 				_poner_adorno(cosa, c)
+	_marcar_alcance()
 	for e in mapa.edificios:
 		techos.add_child(Techo.crear(e, mapa))
 	# Paredes invisibles alrededor del mapa.
@@ -325,9 +402,90 @@ func _crear_mapa() -> void:
 	camara.limit_bottom = int(tam.y)
 
 
+## Rápido a propósito: los zombies lo llaman miles de veces por segundo.
+func solido_en(x: float, y: float) -> bool:
+	var cx := int(x) >> 4
+	var cy := int(y) >> 4
+	if x < 0.0 or y < 0.0 or cx >= tamano.x or cy >= tamano.y:
+		return true
+	return solidos[cy * tamano.x + cx] != 0
+
+
 func _marcar_solido(c: Vector2i) -> void:
-	for a: AStarGrid2D in rutas.values():
+	if not mapa.dentro(c):
+		return
+	solidos[c.y * tamano.x + c.x] = 1
+	for a: AStarGrid2D in _cuadriculas.values():
 		a.set_point_solid(c)
+
+
+## Casillas alcanzables a pie desde el inicio, sin contar lo que construyan. Se calcula una vez.
+func _marcar_alcance() -> void:
+	_alcance.resize(solidos.size())
+	var por_ver := PackedInt32Array([mapa.inicio.y * tamano.x + mapa.inicio.x])
+	_alcance[por_ver[0]] = 1
+	var i := 0
+	var ancho := tamano.x
+	var total := solidos.size()
+	while i < por_ver.size():
+		var c := por_ver[i]
+		i += 1
+		for v: int in [c - ancho, c + ancho, c - 1 if c % ancho > 0 else -1, c + 1 if c % ancho < ancho - 1 else -1]:
+			if v >= 0 and v < total and _alcance[v] == 0 and solidos[v] == 0:
+				_alcance[v] = 1
+				por_ver.append(v)
+
+
+func alcanzable(c: Vector2i) -> bool:
+	return mapa.dentro(c) and _alcance[c.y * tamano.x + c.x] == 1
+
+
+## Lo quieto se guarda por trozos y solo se dibuja lo que está cerca: el mapa tiene miles de cosas.
+func _a_trozo(n: Node2D, c: Vector2i) -> void:
+	var t := c / TROZO
+	if not _trozos.has(t):
+		_trozos[t] = []
+	_trozos[t].append(n)
+	n.visible = false
+
+
+func _mostrar_trozos(c: Vector2i) -> void:
+	var t := c / TROZO
+	if t == _trozo_actual:
+		return
+	var antes := _trozo_actual
+	_trozo_actual = t
+	for centro_t: Vector2i in [antes, t]:
+		for y in range(-2, 3):
+			for x in range(-3, 4):
+				var k: Vector2i = centro_t + Vector2i(x, y)
+				var ver := absi(k.x - t.x) <= 2 and absi(k.y - t.y) <= 2
+				for n: Node2D in _trozos.get(k, []):
+					n.visible = ver
+
+
+## Dónde está la base: la fogata con más piezas alrededor, o el centro de lo construido.
+## Vector2.INF si todavía no hay nada.
+func base() -> Vector2:
+	if Time.get_ticks_msec() < _base_hasta:
+		return _base
+	_base_hasta = Time.get_ticks_msec() + 1000
+	_base = Vector2.INF
+	var suma := Vector2.ZERO
+	var mejor := -1
+	for e: Estructura in estructuras.values():
+		suma += e.position
+		if e.datos.luz > 0.0:
+			var n := 0
+			for o: Estructura in estructuras.values():
+				if o.position.distance_to(e.position) < 120.0:
+					n += 1
+			if n > mejor:
+				mejor = n
+				_base = e.position
+	if mejor < 0 and estructuras.size() >= 3:
+		_base = suma / estructuras.size()
+	return _base
 
 
 func _poner_recurso(tipo: DatosRecurso, c: Vector2i) -> void:
@@ -335,6 +493,7 @@ func _poner_recurso(tipo: DatosRecurso, c: Vector2i) -> void:
 	r.preparar(tipo, c)
 	r.position = centro(c) + Vector2((tipo.ancho - 1) * T / 2.0, 0)
 	entidades.add_child(r)
+	_a_trozo(r, c)
 	for i in tipo.ancho:
 		recursos[c + Vector2i(i, 0)] = r
 		if tipo.solido:
@@ -366,6 +525,7 @@ func _poner_adorno(tipo: DatosAdorno, c: Vector2i) -> void:
 		cuerpo.add_child(l)
 		_farolas.append(l)
 	entidades.add_child(cuerpo)
+	_a_trozo(cuerpo, c)
 	for y in tipo.alto:
 		for x in tipo.ancho:
 			_adornos[c + Vector2i(x, y)] = true
@@ -384,10 +544,13 @@ func motivo_no_construir(pieza: DatosPieza, c: Vector2i, quien: Jugador = jugado
 		return "Primero haz un banco"
 	if not tiene(pieza.costo):
 		return "Te faltan materiales"
-	if not Rect2i(Vector2i.ZERO, tamano).has_point(c) or _es_pared(c) or recursos.has(c) or estructuras.has(c):
+	if not Rect2i(Vector2i.ZERO, tamano).has_point(c) or _es_pared(c) or recursos.has(c) or estructuras.has(c) or hallazgos.en(c):
 		return "Casilla ocupada"
 	if centro(c).distance_to(quien.position) > ALCANCE_CONSTRUIR * T:
 		return "Muy lejos"
+	for v: Vehiculo in vehiculos.lista.values():
+		if Rect2(Vector2(c) * T, Vector2(T, T)).grow(v.datos.radio).has_point(v.position):
+			return "Ahí hay un vehículo"
 	if pieza.bloquea:
 		if not pieza.es_puerta:
 			for j: Jugador in jugadores.values():
@@ -454,11 +617,9 @@ func quitar_estructura(e: Estructura) -> void:
 ## si hay un hueco cerca y, si no lo hay, ataca lo que le estorba.
 func _actualizar_peso(c: Vector2i) -> void:
 	var e: Estructura = estructuras.get(c)
-	for id in rutas:
-		var peso := 1.0
-		if e and e.datos.bloquea:
-			peso = (tipos_zombie[id] as DatosZombie).costo_muro
-		(rutas[id] as AStarGrid2D).set_point_weight_scale(c, peso)
+	solidos[c.y * tamano.x + c.x] = 2 if e and e.datos.bloquea else 0
+	for costo: float in _cuadriculas:
+		(_cuadriculas[costo] as AStarGrid2D).set_point_weight_scale(c, costo if e and e.datos.bloquea else 1.0)
 
 
 func estructura_bloquea(c: Vector2i) -> Estructura:
@@ -485,14 +646,24 @@ func fogata_cercana(p: Vector2, radio: float) -> Estructura:
 # --- Interacción ------------------------------------------------------------
 
 ## Lo que el botón Interactuar usaría ahora: [tipo, objeto] o [].
-## tipo: "levantar", "recolectar", "reparar" o "banco".
+## tipo: "subir", "bajar", "levantar", "abrir", "tomar", "comprar", "adoptar", "recolectar", "reparar" o "banco".
 func objetivo(quien: Jugador = jugador) -> Array:
+	if quien.vehiculo:
+		return ["bajar", quien.vehiculo]
 	var mejor: Array = []
 	var dist := 24.0
 	var base := a_celda(quien.position)
 	for j: Jugador in jugadores.values():
 		if j != quien and j.estado == Jugador.Estado.CAIDO and j.position.distance_to(quien.position) < dist:
 			return ["levantar", j]
+	var h := hallazgos.cercano(quien.position, 22.0)
+	if h:
+		mejor = ["adoptar" if h.tipo == "mascota" else ("comprar" if h.tipo == "carrito" else ("tomar" if h.abierto else "abrir")), h]
+		dist = h.position.distance_to(quien.position)
+	var v := vehiculos.cercano(quien.position)
+	if v and v.position.distance_to(quien.position) - v.datos.radio < dist:
+		mejor = ["subir", v]
+		dist = v.position.distance_to(quien.position) - v.datos.radio
 	for dy in range(-2, 3):
 		for dx in range(-2, 3):
 			var c := base + Vector2i(dx, dy)
@@ -513,13 +684,22 @@ func objetivo(quien: Jugador = jugador) -> Array:
 	return mejor
 
 
-## Botón Interactuar del jugador local.
-func interactuar() -> void:
+## Botón Interactuar del jugador local. `nuevo` es false si la mano ya venía presionada:
+## así no se compran ni se cambian armas sin querer.
+func interactuar(nuevo := true) -> void:
 	var o := objetivo()
 	if o.is_empty():
 		return
+	if o[0] in ["banco", "tomar", "comprar", "adoptar", "subir", "bajar"] and not nuevo:
+		return
 	if o[0] == "banco":
 		hud.abrir_banco()
+	elif o[0] == "adoptar" and not jugador.mascota.is_empty():
+		Sonido.tocar("error")
+		texto_flotante(jugador.position, "Ya traes mascota", Color("f08a2a"))
+	elif o[0] == "comprar" and hallazgos.motivo_no_comprar(jugador, o[1]) != "":
+		Sonido.tocar("error")
+		texto_flotante(jugador.position, hallazgos.motivo_no_comprar(jugador, o[1]), Color("f08a2a"))
 	elif o[0] == "recolectar" and inventario[o[1].datos.recurso] >= capacidad():
 		Sonido.tocar("error")
 		texto_flotante(jugador.position, "Mochila llena", Color("f08a2a"))
@@ -553,14 +733,31 @@ func ejecutar(id: int, accion: String, datos: Array, pos: Vector2) -> void:
 	var d: Variant = datos[0] if datos.size() > 0 else null
 	match accion:
 		"golpe":
-			if d is Vector2 and d.is_finite():
-				_golpear(j, d)
+			if d is Vector2 and d.is_finite() and (j.vehiculo == null or j.vehiculo.accion(j) == "atacar"):
+				combate.atacar(j, d)
+		"mascota":
+			mascotas.usar(j)
+		"caza":
+			caza.llamar(j)
+		"mi_racha":
+			# Quien entra por LAN trae la cuenta de su propio aparato.
+			if not j.es_local and j.racha == 0 and j.cazas == 0 and datos.size() == 2 and d is int and datos[1] is int:
+				j.racha = clampi(d, 0, caza.meta - 1)
+				j.cazas = clampi(datos[1], 0, caza.maximo)
+				j.avisar_equipo()
+		"claxon":
+			if j.maneja():
+				Canal.efecto("claxon", j.position, "¡Piii!", Color("f6d64a"))
+				combate._despertar(j.position, 320.0)
+		"arma":
+			if d is int:
+				j.elegir_arma(d)
 		"interactuar":
 			_interactuar(j)
 		"comer":
 			_comer(j)
 		"construir":
-			if datos.size() == 2 and piezas.has(d) and datos[1] is Vector2i and motivo_no_construir(piezas[d], datos[1], j) == "":
+			if j.vehiculo == null and datos.size() == 2 and piezas.has(d) and datos[1] is Vector2i and motivo_no_construir(piezas[d], datos[1], j) == "":
 				pagar(piezas[d].costo)
 				poner_estructura(piezas[d], datos[1])
 				Canal.efecto("construir", centro(datos[1]))
@@ -582,21 +779,6 @@ func ejecutar(id: int, accion: String, datos: Array, pos: Vector2) -> void:
 				Canal.efecto("amanecer", j.position)
 
 
-func _golpear(j: Jugador, dir: Vector2) -> void:
-	var acerto := false
-	# Un poco más de alcance para los clientes: ven a los zombies con algo de retraso.
-	var alcance := j.alcance + (0.0 if j.es_local else 5.0)
-	for z in zombies:
-		if not z.vivo() or z.position.distance_to(j.position) > alcance:
-			continue
-		var hacia := j.position.direction_to(z.position)
-		if absf(dir.angle_to(hacia)) < 1.2:
-			z.recibir_dano(j.dano_bate_clavos if mejoras.has("bate_clavos") else j.dano_bate, hacia * 110.0)
-			acerto = true
-	ver_golpe(j, dir, acerto)
-	Canal.golpe(j.id, dir, acerto)
-
-
 func _comer(j: Jugador) -> void:
 	if inventario.comida <= 0:
 		return
@@ -612,6 +794,10 @@ func _interactuar(j: Jugador) -> void:
 	if o.is_empty():
 		return
 	match o[0]:
+		"subir":
+			vehiculos.subir(j, o[1])
+		"bajar":
+			vehiculos.bajar(j)
 		"levantar":
 			var caido: Jugador = o[1]
 			caido.rescate += 1.0
@@ -619,11 +805,13 @@ func _interactuar(j: Jugador) -> void:
 			if caido.rescate >= caido.toques_rescate - 0.75:
 				caido.levantar(35.0)
 				Canal.efecto("amanecer", caido.position, "¡De pie!", Color("f6d64a"))
+		"abrir", "tomar", "comprar", "adoptar":
+			hallazgos.usar(j, o[1])
 		"recolectar":
 			var r: PuntoRecurso = o[1]
 			if recibir(r.datos.recurso, 1) == 0:
 				return
-			r.recolectar(ciclo.numero)
+			r.recolectar(ciclo.numero + dificultad.dias_reaparicion)
 			Canal.recurso(r.celda, r.queda)
 			Canal.efecto("madera" if r.datos.recurso == "madera" else "recolectar", r.position, "+1 " + r.datos.recurso)
 		"reparar":
@@ -648,26 +836,60 @@ func zombies_vivos() -> int:
 
 
 func pedir_ruta(z: Zombie) -> void:
-	if not _cola_rutas.has(z):
+	if not _en_cola.has(z):
+		_en_cola[z] = true
 		_cola_rutas.append(z)
 
 
 func _calcular_ruta(z: Zombie) -> void:
 	if z.estado != Zombie.Estado.PERSEGUIR or not is_instance_valid(z.presa):
 		return
-	var a: AStarGrid2D = rutas[z.datos.id]
 	var limite := tamano - Vector2i.ONE
 	var desde := a_celda(z.position).clamp(Vector2i.ZERO, limite)
+	var ahora := Time.get_ticks_msec() / 1000.0
+	# Si un vecino acaba de calcular por aquí, se aprovecha su camino.
+	for o: Zombie in _malla.get(desde, []):
+		if o != z and o.datos == z.datos and o.presa == z.presa and ahora - o.ruta_hora < 0.5 and o.vivo() and a_celda(o.position) == desde:
+			z.ruta = o.ruta.duplicate()
+			return
+	var a: AStarGrid2D = rutas[z.datos.id]
 	var camino := a.get_id_path(desde, a_celda(z.presa.position).clamp(Vector2i.ZERO, limite), true)
 	if camino.size() > 1:
 		camino.pop_front() # La casilla donde ya está
 	z.ruta = camino
+	z.ruta_hora = ahora
+
+
+func _rehacer_malla() -> void:
+	_malla.clear()
+	vivos = 0
+	for z in zombies:
+		if z.vivo():
+			vivos += 1
+			var c := Vector2i(int(z.position.x) >> 4, int(z.position.y) >> 4)
+			if _malla.has(c):
+				_malla[c].append(z)
+			else:
+				_malla[c] = [z]
+
+
+## Zombies en la casilla de un punto y en las ocho de alrededor.
+func cerca_de(p: Vector2) -> Array:
+	var cx := int(p.x) >> 4
+	var cy := int(p.y) >> 4
+	var res := []
+	for y in range(cy - 1, cy + 2):
+		for x in range(cx - 1, cx + 2):
+			var l: Variant = _malla.get(Vector2i(x, y))
+			if l != null:
+				res.append_array(l)
+	return res
 
 
 func separacion(z: Zombie) -> Vector2:
 	var s := Vector2.ZERO
-	for o in zombies:
-		if o != z and o.vivo():
+	for o: Zombie in cerca_de(z.position):
+		if o != z:
 			var d := z.position - o.position
 			if absf(d.x) < 9.0 and absf(d.y) < 9.0:
 				var l := maxf(d.length(), 0.5)
@@ -691,32 +913,66 @@ func _lejania(p: Vector2) -> float:
 
 
 ## De día cada zona tiene sus zombies según su peligro. Con los días hay algunos más.
+## Los_sueltos() -> void:
+## Los primeros días son tranquilos para poder explorar. Salen hasta que alguien se acerca.
 func _zombies_sueltos() -> void:
-	var libres := ciclo.tope_zombies - 6
+	_por_poblar.clear()
+	var calma: float = calma_inicial[mini(ciclo.numero, calma_inicial.size()) - 1]
 	for i in mapa.zonas.size():
 		var zona: Dictionary = mapa.zonas[i]
-		var cuantos: int = zona.peligro * 2 + (mini(ciclo.numero / 2, 3) if zona.peligro > 0 else 0)
-		var intentos := 40
-		while cuantos > 0 and libres > 0 and intentos > 0:
+		var cuantos := roundi((zona.peligro * 3 + (mini(ciclo.numero / 2, 3) if zona.peligro > 0 else 0)) * dificultad.sueltos * calma)
+		if cuantos > 0:
+			_por_poblar[i] = cuantos
+	_poblar()
+
+
+func _poblar() -> void:
+	# Los que ya nadie ve regresan a la cuenta de su zona.
+	for z in zombies:
+		if z.estado == Zombie.Estado.VAGAR and z.zona >= 0 and _lejania(z.position) > CERCA_ZONA + 220.0:
+			z.apagar()
+			_por_poblar[z.zona] = _por_poblar.get(z.zona, 0) + 1
+	var quienes := activos()
+	if quienes.is_empty():
+		return
+	var libres := ciclo.tope_zombies - 6 - zombies_vivos()
+	for i: int in _por_poblar.keys():
+		var zona: Dictionary = mapa.zonas[i]
+		var r: Rect2i = zona.rect
+		var intentos := 12
+		while _por_poblar[i] > 0 and libres > 0 and intentos > 0:
 			intentos -= 1
-			var r: Rect2i = zona.rect
-			var c := r.position + Vector2i(randi() % r.size.x, randi() % r.size.y)
+			# Una casilla de la zona, en la parte que le queda cerca a alguno.
+			var lado := Vector2i.ONE * int(CERCA_ZONA / T)
+			var ahi := a_celda((quienes.pick_random() as Jugador).position)
+			var parte := r.intersection(Rect2i(ahi - lado, lado * 2))
+			if not parte.has_area():
+				continue
+			var c := parte.position + Vector2i(randi() % parte.size.x, randi() % parte.size.y)
 			if not mapa.dentro(c) or mapa.zona(c) != i or recursos.has(c) or _es_pared(c) or estructuras.has(c):
 				continue
-			if _lejania(centro(c)) < 150.0 or fogata_cercana(centro(c), 160.0):
+			var lejos := _lejania(centro(c))
+			if lejos < 215.0 or lejos > CERCA_ZONA or fogata_cercana(centro(c), 160.0):
 				continue
-			# En lo más peligroso, a partir del tercer día también hay corredores.
-			var rapido: bool = zona.peligro >= 3 and ciclo.numero >= tipos_zombie["corredor"].desde_noche and randf() < 0.35
-			soltar_zombie(tipos_zombie["corredor" if rapido else "caminante"], centro(c), false)
-			cuantos -= 1
+			# En lo más peligroso hay de todos los tipos que ya conocen de noche.
+			var tipo: DatosZombie = _elegir_tipo() if zona.peligro >= 3 and randf() < 0.5 else tipos_zombie["caminante"]
+			var z := soltar_zombie(tipo, centro(c), false)
+			if z:
+				z.zona = i
+			_por_poblar[i] -= 1
 			libres -= 1
+
+
+## Noche en que aparece un tipo, según la dificultad.
+func primera_noche(t: DatosZombie) -> int:
+	return maxi(t.desde_noche - dificultad.adelanto, 1)
 
 
 func _elegir_tipo() -> DatosZombie:
 	var total := 0.0
 	var posibles: Array[DatosZombie] = []
 	for t: DatosZombie in tipos_zombie.values():
-		if ciclo.numero >= t.desde_noche:
+		if not t.jefe and ciclo.numero >= primera_noche(t):
 			posibles.append(t)
 			total += t.peso
 	var r := randf() * total
@@ -735,6 +991,25 @@ func _preparar_horda() -> void:
 		_pendientes.append(n / partes + (1 if i < n % partes else 0))
 	_por_salir = 0
 	_noche_limpia = 0.0
+	_titanes = titanes_de(ciclo.numero)
+	if _prueba and _titanes.is_empty():
+		_titanes.append(tipos_zombie["titan"])
+	_prueba = false
+
+
+## Cada cinco noches viene un titán; más adelante, varios y de otros tipos.
+func titanes_de(noche: int) -> Array[DatosZombie]:
+	var res: Array[DatosZombie] = []
+	if noche % 5 != 0:
+		return res
+	var posibles: Array[DatosZombie] = []
+	for t: DatosZombie in tipos_zombie.values():
+		if t.jefe and noche >= t.desde_noche:
+			posibles.append(t)
+	posibles.sort_custom(func(a: DatosZombie, b: DatosZombie) -> bool: return a.desde_noche > b.desde_noche)
+	for i in (1 + noche / 15) if not posibles.is_empty() else 0:
+		res.append(posibles[i % posibles.size()]) # Primero el más nuevo
+	return res
 
 
 ## Se decide al atardecer para que dé tiempo de reforzar ese lado.
@@ -742,7 +1017,7 @@ func _elegir_accesos() -> void:
 	var todos := range(mapa.accesos.size())
 	todos.shuffle()
 	var cuantos := 1 if ciclo.numero < 3 else (2 if ciclo.numero < 7 else 3)
-	accesos.assign(todos.slice(0, cuantos))
+	accesos.assign(todos.slice(0, mini(cuantos + dificultad.accesos_extra, 3)))
 	Canal.accesos(accesos)
 
 
@@ -758,12 +1033,15 @@ func texto_accesos() -> String:
 func _punto_de_salida() -> Vector2:
 	if accesos.is_empty():
 		_elegir_accesos()
-	var desde: Vector2i = mapa.accesos[accesos.pick_random()].celda
+	var cual: int = accesos.pick_random()
+	var desde: Vector2i = mapa.accesos[cual].celda
 	var presa := presa_cercana(centro(desde))
 	if presa == null:
 		return centro(desde)
-	var a: AStarGrid2D = rutas["caminante"]
-	var camino := a.get_id_path(desde, a_celda(presa.position), true)
+	var ahora := Time.get_ticks_msec()
+	if not _caminos.has(cual) or ahora - int(_caminos[cual][1]) > 2500:
+		_caminos[cual] = [(rutas["caminante"] as AStarGrid2D).get_id_path(desde, a_celda(presa.position), true), ahora]
+	var camino: Array = _caminos[cual][0]
 	for i in range(maxi(camino.size() - 26, 0), -1, -1):
 		if i < camino.size() and _lejania(centro(camino[i])) > 215.0 and estructura_bloquea(camino[i]) == null:
 			return centro(camino[i])
@@ -775,22 +1053,55 @@ func _procesar_horda(delta: float) -> void:
 	if not _pendientes.is_empty() and ciclo.avance() >= ciclo.oleadas[oleada]:
 		_por_salir += _pendientes.pop_front()
 		Canal.efecto("grunido", jugador.position)
+		if _pendientes.size() < ciclo.oleadas.size() - 1 and not _titanes.is_empty():
+			_soltar_titan(_titanes.pop_front())
 	_pausa_salida -= delta
 	if _por_salir > 0 and _pausa_salida <= 0.0:
-		_pausa_salida = 0.35
+		_pausa_salida = 0.13
 		if soltar_zombie(_elegir_tipo(), _punto_de_salida(), true):
 			_por_salir -= 1
 	# Si ya no queda ninguno, no se hace esperar al jugador.
-	if _pendientes.is_empty() and _por_salir == 0 and zombies_vivos() == 0:
+	if _pendientes.is_empty() and _por_salir == 0 and _titanes.is_empty() and zombies_vivos() == 0:
 		_noche_limpia += delta
 		if _noche_limpia > 3.0:
 			ciclo.avanzar()
 
 
-func zombie_muerto() -> void:
+func _soltar_titan(t: DatosZombie) -> void:
+	var z := soltar_zombie(t, _punto_de_salida(), true)
+	if z == null:
+		_titanes.append(t)
+		return
+	hallazgos._anunciar("¡Viene un %s!" % t.nombre, "Solo no. Busquen armas fuertes" if Red.activa else "Guarda tus mejores armas para él")
+	Canal.efecto("titan", jugador.position)
+
+
+func zombie_muerto(z: Zombie) -> void:
+	var pos := z.position
+	var quien := z.autor if is_instance_valid(z.autor) else presa_cercana(pos)
+	if quien:
+		caza.contar(quien, 25 if z.datos.jefe else 1)
+	if z.datos.jefe:
+		_cayo_titan(z)
+	mascotas.zombie_eliminado(pos)
 	muertos_total += 1
 	if es_noche():
 		muertos_noche += 1
+
+
+## Un titán suelta un arma mágica o espacial y materiales.
+func _cayo_titan(z: Zombie) -> void:
+	combate.mostrar_color("explosion", [z.position], z.datos.color, 0.9, 80.0, "explosion")
+	hallazgos._anunciar("¡Cayó el %s!" % z.datos.nombre, "Dejó algo tirado")
+	for k in inventario:
+		recibir(k, 8)
+	var base_c := a_celda(z.position)
+	for radio in 6:
+		for y in range(-radio, radio + 1):
+			for x in range(-radio, radio + 1):
+				if maxi(absi(x), absi(y)) == radio and hallazgos._libre(base_c + Vector2i(x, y)):
+					hallazgos.poner("baul", base_c + Vector2i(x, y), hallazgos._arma_de(3 if randf() < 0.4 else 2), ciclo.numero, true)
+					return
 
 
 # --- Ciclo ------------------------------------------------------------------
@@ -822,6 +1133,7 @@ func _revisar_zonas() -> void:
 		return
 	var visto := presa_cercana(jugador.position) if jugador.estado == Jugador.Estado.FUERA else null
 	var celda := a_celda(visto.position if visto else jugador.position)
+	_mostrar_trozos(celda)
 	for t: Techo in techos.get_children():
 		t.revisar(celda)
 	if es_servidor:
@@ -841,9 +1153,18 @@ func _physics_process(delta: float) -> void:
 	if not es_servidor:
 		return
 	for i in mini(RUTAS_POR_CUADRO, _cola_rutas.size()):
-		_calcular_ruta(_cola_rutas.pop_front())
+		var z: Zombie = _cola_rutas.pop_front()
+		_en_cola.erase(z)
+		_calcular_ruta(z)
+	if Engine.get_physics_frames() % 3 == 0:
+		_rehacer_malla()
+	_pausa_poblar -= delta
+	if _pausa_poblar <= 0.0 and ciclo.fase in [Ciclo.Fase.DIA, Ciclo.Fase.ATARDECER] and not _terminada:
+		_pausa_poblar = 0.5
+		_poblar()
 	for e: Estructura in a_ras.get_children():
-		e.intentar_trampa(zombies)
+		if e.lista():
+			e.intentar_trampa(cerca_de(e.position))
 	if not Red.listos.is_empty():
 		_difundir(delta)
 
@@ -873,6 +1194,9 @@ func _cambiar_fase_servidor(fase: int) -> void:
 			muertos_noche = 0
 			piezas_perdidas = 0
 			_preparar_horda()
+			hallazgos.anochecer(ciclo.numero)
+			_caminos.clear()
+			_por_poblar.clear()
 			# Los que andaban sueltos cerca se suman a la horda; los lejanos se retiran.
 			for z in zombies:
 				if z.vivo() and _lejania(z.position) > 260.0:
@@ -897,6 +1221,8 @@ func _cambiar_fase_servidor(fase: int) -> void:
 				if r.celda == c and r.revisar_dia(ciclo.numero):
 					Canal.recurso(c, r.queda)
 			_zombies_sueltos()
+			hallazgos.amanecer(ciclo.numero)
+			vehiculos.amanecer(ciclo.numero)
 			guardar()
 
 
@@ -920,7 +1246,13 @@ func _revisar_listos() -> void:
 func revisar_derrota() -> void:
 	if not es_servidor or _terminada or not activos().is_empty():
 		return
+	for j: Jugador in jugadores.values():
+		if j.renace > 0.0:
+			return # El café de olla todavía lo levanta
 	_terminada = true
+	Juego.racha = jugador.racha
+	Juego.cazas = jugador.cazas
+	Juego.guardar_ajustes()
 	ciclo.set_process(false)
 	Juego.borrar_partida()
 	await get_tree().create_timer(1.6).timeout
@@ -961,10 +1293,15 @@ func _tomar_foto() -> PackedByteArray:
 		_poner_pos(b, j.position)
 		b.put_u8(int(fposmod(j._dir.angle(), TAU) / TAU * 255.0))
 		b.put_u8(j.estado | (4 if (j.velocity.length() > 10.0 if j.es_local else j._red_mueve) else 0))
-		b.put_u8(ceili(clampf(j.vida, 0.0, 100.0)))
+		b.put_u8(ceili(clampf(j.vida, 0.0, 255.0)))
 		b.put_u8(ceili(j.hambre))
 		b.put_u8(int(maxf(j.desangre, 0.0)))
 		b.put_u8(int(j.rescate * 10.0))
+	var jefes := zombies.filter(func(z: Zombie) -> bool: return z.vivo() and z.datos.jefe)
+	b.put_u8(jefes.size())
+	for z: Zombie in jefes:
+		b.put_u8(z.indice)
+		b.put_u8(ceili(z.fraccion * 255.0))
 	var tipos := tipos_zombie.keys()
 	for z in zombies:
 		if z.estado == Zombie.Estado.INACTIVO:
@@ -973,14 +1310,14 @@ func _tomar_foto() -> PackedByteArray:
 		b.put_u8(tipos.find(z.datos.id))
 		_poner_pos(b, z.position)
 		b.put_u8(z.sprite.frame)
-		b.put_u8((1 if z.sprite.flip_h else 0) | (2 if not z.vivo() else 0) | (4 if z.herido else 0))
+		b.put_u8((1 if z.sprite.flip_h else 0) | (2 if not z.vivo() else 0) | (4 if z.herido else 0) | (8 if z.ardiendo() else 0) | (16 if z.helado() else 0))
 		z.herido = false
 	return b.data_array
 
 
 func _poner_pos(b: StreamPeerBuffer, p: Vector2) -> void:
-	b.put_u16(int(clampf(p.x, 0.0, 2047.0) * 32.0))
-	b.put_u16(int(clampf(p.y, 0.0, 2047.0) * 32.0))
+	b.put_u16(int(clampf(p.x, 0.0, 4095.0) * 16.0)) # Alcanza para mapas de 256 casillas
+	b.put_u16(int(clampf(p.y, 0.0, 4095.0) * 16.0))
 
 
 func leer_foto(bytes: PackedByteArray) -> void:
@@ -989,7 +1326,7 @@ func leer_foto(bytes: PackedByteArray) -> void:
 	ciclo.tiempo = b.get_float()
 	for i in b.get_u8():
 		var j: Jugador = jugadores.get(b.get_u32())
-		var pos := Vector2(b.get_u16(), b.get_u16()) / 32.0
+		var pos := Vector2(b.get_u16(), b.get_u16()) / 16.0
 		var dir := Vector2.from_angle(b.get_u8() / 255.0 * TAU)
 		var marcas := b.get_u8()
 		var vida := b.get_u8()
@@ -1005,15 +1342,18 @@ func leer_foto(bytes: PackedByteArray) -> void:
 		j.rescate = rescate
 		if not j.es_local:
 			j.recibir_posicion(pos, dir, marcas & 4 != 0)
+	for i in b.get_u8():
+		var cual := b.get_u8()
+		zombies[cual].fraccion = b.get_u8() / 255.0
 	var tipos := tipos_zombie.values()
 	var vistos := {}
 	while b.get_available_bytes() >= 8:
 		var i := b.get_u8()
 		var tipo: DatosZombie = tipos[b.get_u8()]
-		var pos := Vector2(b.get_u16(), b.get_u16()) / 32.0
+		var pos := Vector2(b.get_u16(), b.get_u16()) / 16.0
 		var cuadro := b.get_u8()
 		var marcas := b.get_u8()
-		zombies[i].seguir(tipo, pos, cuadro, marcas & 1 != 0, marcas & 2 != 0, marcas & 4 != 0)
+		zombies[i].seguir(tipo, pos, cuadro, marcas & 1 != 0, marcas & 2 != 0, marcas & 4 != 0, marcas & 8 != 0, marcas & 16 != 0)
 		vistos[i] = true
 	for z in zombies:
 		if z.estado != Zombie.Estado.INACTIVO and not vistos.has(z.indice):
@@ -1023,11 +1363,17 @@ func leer_foto(bytes: PackedByteArray) -> void:
 # --- Guardado: cada amanecer --------------------------------------------------
 
 func guardar() -> void:
+	Juego.racha = jugador.racha
+	Juego.cazas = jugador.cazas
+	Juego.guardar_ajustes() # Cuentas para la siguiente mascota y el siguiente ataque aéreo
 	var d := _empaquetar()
 	d["x"] = jugador.position.x
 	d["y"] = jugador.position.y
 	d["vida"] = jugador.vida
 	d["hambre"] = jugador.hambre
+	for j: Jugador in jugadores.values():
+		equipos["anfitrion" if j.es_local else j.nombre] = j.equipo().duplicate(true)
+	d["equipos"] = equipos
 	Juego.escribir_partida(d)
 
 
@@ -1042,9 +1388,10 @@ func _empaquetar() -> Dictionary:
 		if p.celda == c and p.queda < p.datos.cantidad:
 			r.append([c.x, c.y, p.queda, p.vuelve_el_dia])
 	return {
-		"numero": ciclo.numero, "muertos": muertos_total,
+		"numero": ciclo.numero, "muertos": muertos_total, "dificultad": dificultad.id,
 		"inventario": inventario, "mejoras": mejoras.keys(),
 		"estructuras": e, "recursos": r, "zonas": zonas_vistas.keys(), "accesos": accesos,
+		"hallazgos": hallazgos.fichas(), "vehiculos": vehiculos.fichas(),
 	}
 
 
@@ -1060,6 +1407,9 @@ func _restaurar(d: Dictionary) -> void:
 			poner_estructura(piezas[e[0]], Vector2i(int(e[1]), int(e[2])), int(e[3]))
 	for z in d.zonas:
 		zonas_vistas[int(z)] = true
+	equipos = d.get("equipos", {})
+	hallazgos.restaurar(d.hallazgos)
+	vehiculos.restaurar(d.vehiculos, es_servidor)
 	accesos.clear()
 	for i in d.accesos:
 		accesos.append(int(i))
@@ -1069,6 +1419,12 @@ func _restaurar(d: Dictionary) -> void:
 			p.queda = int(r[2])
 			p.vuelve_el_dia = int(r[3])
 			p.actualizar()
+
+
+## Aviso grande para todos: rumores y meteoritos.
+func anuncio(titulo: String, detalle: String) -> void:
+	Sonido.tocar("hallazgo", 0.0)
+	hud.aviso(titulo, detalle)
 
 
 # --- Efectos ----------------------------------------------------------------
@@ -1096,6 +1452,8 @@ func sacudir(fuerza: float) -> void:
 
 
 func sangre(p: Vector2) -> void:
+	if efectos.get_child_count() > 140:
+		return # Con tantos zombies, ya hay suficiente
 	for i in 5:
 		var g := ColorRect.new()
 		g.color = Color("b3202a") if i % 2 else Color("7a1420")
@@ -1110,12 +1468,20 @@ func sangre(p: Vector2) -> void:
 		t.tween_callback(g.queue_free)
 
 
+static func _sin_sombra() -> CanvasItemMaterial:
+	var x := CanvasItemMaterial.new()
+	x.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
+	return x
+
+
 func texto_flotante(p: Vector2, texto: String, color: Color) -> void:
 	var l := Interfaz.etiqueta(texto, 8, color)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.material = SIN_SOMBRA # Que se lea de noche
 	efectos.add_child(l)
-	l.size = Vector2(100, 10)
-	l.position = p + Vector2(-50, -26)
+	l.size = Vector2(140, 10)
+	l.position = p + Vector2(-70, -26)
 	var t := l.create_tween()
-	t.tween_property(l, "position:y", l.position.y - 12.0, 0.6)
+	# Los chistes largos duran más, para que dé tiempo de leerlos.
+	t.tween_property(l, "position:y", l.position.y - 12.0, clampf(texto.length() * 0.085, 0.6, 1.8))
 	t.tween_callback(l.queue_free)

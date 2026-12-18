@@ -1,0 +1,21 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/datos/datos_arma.gd" id="1"]
+[ext_resource type="Texture2D" path="res://arte/arma_singularidad.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+textura = ExtResource("2")
+id = "singularidad"
+nombre = "Cañón Singularidad"
+descripcion = "Abre un agujero negro"
+rareza = 3
+tipo = "vacio"
+dano = 70
+alcance = 140.0
+pausa = 1.6
+usos = 9
+color = Color(0.627, 0.376, 1.000, 1)
+sonido = "plasma"
+radio = 70.0
+velocidad = 130.0

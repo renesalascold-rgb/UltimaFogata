@@ -14,6 +14,7 @@ var pie := "" ## Texto pequeño abajo
 var color_pie := Interfaz.CLARO
 var apagado := false
 var elegido := false
+var barra := -1.0 ## De 0 a 1: cuánto le queda (armas); -1 = sin barra
 var presionado := false
 var _dedo := -1
 
@@ -77,6 +78,10 @@ func _draw() -> void:
 		if pie != "":
 			p.y = 4.0
 		draw_texture_rect(icono, Rect2(p, t), false, tinte)
+	if barra >= 0.0:
+		var bajo := barra < 0.25
+		draw_rect(Rect2(4, size.y - 6, size.x - 8, 3), Interfaz.OSCURO)
+		draw_rect(Rect2(4, size.y - 6, ceilf((size.x - 8) * barra), 3), Interfaz.ROJO if bajo else Color("8fc878"))
 	var fuente := get_theme_default_font()
 	if texto != "":
 		draw_string(fuente, Vector2(0, floorf(size.y / 2.0) + 3), texto, HORIZONTAL_ALIGNMENT_CENTER, size.x, 8, Color(Interfaz.CLARO, tinte.a))
