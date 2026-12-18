@@ -1,9 +1,0 @@
-{
-  "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "ultima-fogata",
-  "main": "src/index.js",
-  "compatibility_date": "2026-06-01",
-  // Cada sala es un objeto aparte. El plan gratis pide que sean de tipo SQLite, aunque aquí no se guarda nada.
-  "durable_objects": { "bindings": [{ "name": "SALA", "class_name": "Sala" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Sala"] }]
-}

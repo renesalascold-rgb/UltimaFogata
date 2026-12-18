@@ -3,4 +3,4 @@ android/
 *.apk
 *.aab
 node_modules/
-.wrangler/
+build/

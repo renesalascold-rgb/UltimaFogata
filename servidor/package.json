@@ -1,19 +1,15 @@
 {
-  "name": "ultima-fogata-servidor",
+  "name": "ultimafogata-relevo",
   "version": "1.0.0",
   "private": true,
-  "description": "Servidor intermediario de Última Fogata: salas con código para jugar por internet",
-  "type": "module",
+  "description": "Servidor intermediario (relevo) para jugar Última Fogata por internet",
+  "main": "relevo.js",
   "scripts": {
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
-    "prueba": "node pruebas/prueba.mjs"
+    "start": "node relevo.js",
+    "test": "node prueba.js"
   },
-  "devDependencies": {
-    "wrangler": "^4.0.0"
-  },
-  "cloudflare": {
-    "label": "Servidor de Última Fogata",
-    "products": ["Workers", "Durable Objects"]
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "ws": "^8.18.0"
   }
 }

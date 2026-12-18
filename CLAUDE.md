@@ -16,10 +16,9 @@ Para ahorrar: leer solo los archivos de la tarea, no todo el proyecto. No abrir 
   `adios_mascota.gd` es la despedida.
 - `scripts/vehiculos.gd`: reparto, subir y bajar, atropellos, gasolina y pistas del camión; `vehiculo.gd` es cada uno.
 - `scripts/caza.gd`: cuenta de zombies por jugador y ataque aéreo.
-- `scripts/red.gd` (autoload): salas, conexión, búsqueda LAN, códigos de sala y UPnP. `Red.SERVIDOR`: dirección del intermediario.
-- `scripts/enlace.gd`: conexión por el servidor intermediario (hace lo mismo que ENet para el resto del juego).
-  `servidor/`: ese servidor, en JavaScript para Cloudflare Workers. Formato de los mensajes al inicio de `src/index.js`.
-- `scripts/canal.gd` (autoload): todos los RPC.
+- `scripts/red.gd` (autoload): salas, conexión y búsqueda, LAN (ENet) o internet (`par_relevo.gd`, WebSocket
+  al relevo de `servidor/`, en Node). En la web no hay ENet: no nombrar sus clases en el código.
+  `scripts/canal.gd` (autoload): todos los RPC.
 - `scripts/juego.gd` (autoload): guardado, récords, ajustes, cambio de escena.
 - `datos/**/*.tres`: números del juego. `datos/mapa.txt`: mapa; lo lee `scripts/mapa.gd`
   y lo arma `herramientas/generar_mapa.py`. `scripts/techo.gd`: techos que se abren al entrar.
@@ -51,7 +50,7 @@ Para ahorrar: leer solo los archivos de la tarea, no todo el proyecto. No abrir 
     godot --headless --import .
     godot --headless res://pruebas/prueba.tscn
     bash pruebas/lan.sh
-    VIA=servidor bash pruebas/lan.sh   # si cambia la red; antes, npm install en servidor/
+    ONLINE=1 bash pruebas/lan.sh                 # por el relevo; antes: cd servidor && npm test
     xvfb-run -a godot --rendering-driver opengl3 res://pruebas/fotos.tscn -- fotos=/tmp   # retratos del mapa y zonas
 Todo debe terminar en `Fallos: 0`.
 

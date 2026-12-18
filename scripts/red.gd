@@ -1,25 +1,25 @@
 extends Node
-## Autoload: conexión en LAN o por internet (con el servidor intermediario de servidor/). Crear o buscar salas, entrar, salir y lista de jugadores.
-## El anfitrión es el servidor (id 1). Lo que pasa dentro de la partida va por canal.gd.
+## Autoload: conexión en grupo, por Wi-Fi (LAN, con ENet) o por internet (con el relevo,
+## ver par_relevo.gd y la carpeta servidor/). Crear o buscar salas, entrar, salir y lista de jugadores.
+## En los dos casos el anfitrión es el servidor (id 1). Lo que pasa dentro de la partida va por canal.gd.
+## En el navegador no hay LAN: solo internet.
 
 signal jugadores_cambiaron
 signal salas_cambiaron
 signal conectado ## Este jugador ya está dentro de la sala
 signal fallo(motivo: String) ## No se pudo entrar, o se cortó antes de empezar
-signal internet_cambio ## Avanzó lo de abrir la sala por internet
 signal conexion_perdida ## El anfitrión se fue a media partida
 
-const VERSION := 6 ## Súbelo cuando cambie lo que se manda por la red
+const VERSION := 7 ## Súbelo cuando cambie lo que se manda por la red
 const JUEGO := "ultima-fogata"
 const PUERTO := 47800
 const PUERTO_BUSQUEDA := 47801
+## Servidor intermediario para jugar por internet (ver servidor/LEEME.md).
+## Para probar con uno propio: abrir el juego con `-- servidor=ws://127.0.0.1:8080`.
+const SERVIDOR := "wss://ultimafogata-relevo.onrender.com"
+const ESPERA_ONLINE := 60.0 ## El servidor gratis tarda en despertar si nadie lo usaba
+const LARGO_CODIGO := 4
 const MAXIMO := 4
-## Dirección del servidor intermediario, por ejemplo "ultima-fogata.tucuenta.workers.dev".
-## Si está vacía, el juego la pide la primera vez.
-const SERVIDOR := ""
-const LARGO_CODIGO := 5 ## Los códigos de siete letras son los de UPnP
-## Para los códigos de sala: sin letras que se confundan (0/O, 1/I/L)
-const LETRAS := "23456789ABCDEFGHJKMNPQRSTUVWXYZ*"
 const COLORES: Array[Color] = [Color("6fa8d0"), Color("e08a6a"), Color("7fc078"), Color("c090e0")]
 
 var activa := false ## Hay sala abierta o estamos en una
@@ -28,28 +28,41 @@ var salas := {} ## ip → {"nombre", "jugadores", "dia", "visto"}
 var en_partida := false
 var partida := 0 ## Número de partida, para ignorar paquetes de la anterior
 var listos: Array[int] = [] ## Clientes que ya cargaron el mapa
-var por_internet := false ## Conectados por el servidor intermediario
-var _enlace: Enlace
-var _despedida: Enlace ## El anterior, mientras termina de cerrarse
-var codigo := "" ## Para entrar por internet; vacío si no está abierta
-var aviso_internet := "" ## Por qué no se pudo, o qué está haciendo
-var motivo_corte := "" ## Lo que dijo el servidor al cortarse
-var _hilo: Thread
-var _modem: UPNP ## El que abrió la puerta, para cerrarla al salir
 var _respondedor: PacketPeerUDP
 var _buscador: PacketPeerUDP
 var _pausa_busqueda := 0.0
 var _por_sondear: Array[String] = []
 var _vueltas := 0
 var _espera_conexion := 0.0
+var online := false ## La sala actual es por internet
+var codigo := "" ## Código de la sala por internet, para compartirlo
+var preferir_online := false ## Última pestaña elegida en la pantalla de grupo
+var salas_online := {} ## código → {"nombre", "jugadores", "dia", "version"}
+var _vestibulo: WebSocketPeer ## Pregunta al relevo qué salas hay abiertas
+var _buscando_online := false
+var _pausa_vestibulo := 0.0
+var _vestibulo_abierto := false
+var _anuncio := 0.0
 
 
 func _ready() -> void:
 	process_mode = PROCESS_MODE_ALWAYS
 	multiplayer.connected_to_server.connect(_al_conectar)
-	multiplayer.connection_failed.connect(func() -> void: _fallar(_enlace.motivo if _enlace and _enlace.motivo != "" else "No se pudo conectar"))
+	multiplayer.connection_failed.connect(_al_fallar_conexion)
 	multiplayer.server_disconnected.connect(_al_perder_servidor)
 	multiplayer.peer_disconnected.connect(_al_irse)
+
+
+## En el navegador no se puede abrir ni buscar salas en el Wi-Fi.
+func hay_lan() -> bool:
+	return not OS.has_feature("web") and ClassDB.class_exists("ENetMultiplayerPeer")
+
+
+func servidor() -> String:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("servidor="):
+			return arg.trim_prefix("servidor=")
+	return SERVIDOR
 
 
 func soy_anfitrion() -> bool:
@@ -68,9 +81,11 @@ func nombre_de(id: int) -> String:
 
 func crear_sala() -> String:
 	salir()
-	var par := ENetMultiplayerPeer.new()
+	if not hay_lan():
+		return "Aquí solo se puede jugar por internet"
+	var par: MultiplayerPeer = ClassDB.instantiate("ENetMultiplayerPeer")
 	# Caben más conexiones que jugadores para poder avisar "sala llena".
-	if par.create_server(PUERTO, MAXIMO + 4) != OK:
+	if par.call("create_server", PUERTO, MAXIMO + 4) != OK:
 		return "No se pudo abrir la sala (¿ya hay otra en este aparato?)"
 	multiplayer.multiplayer_peer = par
 	activa = true
@@ -85,81 +100,69 @@ func crear_sala() -> String:
 	return ""
 
 
-## Por internet, con código. Avisa con jugadores_cambiaron cuando la sala ya está abierta, o con fallo.
-func crear_sala_internet() -> void:
+func unirse(ip: String) -> void:
 	salir()
-	_enlace = Enlace.crear(servidor())
-	_espera_conexion = 12.0
-
-
-## Lista para usarse, o "" si no hay.
-func servidor() -> String:
-	return normalizar_servidor(SERVIDOR if SERVIDOR != "" else Juego.servidor)
-
-
-## Acepta la dirección como la da Cloudflare: con o sin https:// y con o sin diagonal al final.
-func normalizar_servidor(d: String) -> String:
-	d = d.strip_edges().trim_suffix("/")
-	var seguro := not d.begins_with("http://") and not d.begins_with("ws://")
-	for inicio in ["https://", "http://", "wss://", "ws://"]:
-		d = d.trim_prefix(inicio)
-	if d == "" or d.contains(" ") or d.contains("/") or not (d.contains(".") or d.begins_with("localhost")):
-		return ""
-	return ("wss://" if seguro else "ws://") + d
-
-
-func es_codigo(texto: String) -> bool:
-	var t := texto.strip_edges().to_upper()
-	if t.length() != LARGO_CODIGO:
-		return false
-	for c in t:
-		if not LETRAS.contains(c) or c == "*":
-			return false
-	return true
-
-
-## El anfitrión ya tiene código: ahora sí hay sala.
-func _abrir_con_enlace() -> void:
-	_espera_conexion = 0.0
-	multiplayer.multiplayer_peer = _enlace
-	activa = true
-	por_internet = true
-	codigo = _enlace.codigo
-	jugadores = { 1: { "nombre": Juego.nombre, "color": 0 } }
-	jugadores_cambiaron.emit()
-
-
-## Por internet los invitados ven a los zombies con más retraso: se les perdona más la puntería.
-func holgura() -> float:
-	return 9.0 if por_internet else 5.0
-
-
-## `donde` es una IP o un código de sala.
-func unirse(donde: String) -> void:
-	salir()
-	if es_codigo(donde):
-		_enlace = Enlace.crear(servidor(), donde.strip_edges().to_upper())
-		if _enlace.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED:
-			_fallar.call_deferred(_enlace.motivo)
-			return
-		multiplayer.multiplayer_peer = _enlace
-		activa = true
-		por_internet = true
-		_espera_conexion = 12.0
-		return
-	var ip := donde
-	if not ip.contains("."):
-		ip = ip_de(donde)
 	if not ip.strip_edges().is_valid_ip_address():
-		_fallar.call_deferred("Ese código o IP no es válido")
+		_fallar.call_deferred("Esa IP no es válida")
 		return
-	var par := ENetMultiplayerPeer.new()
-	if par.create_client(ip.strip_edges(), PUERTO) != OK:
+	if not hay_lan():
+		_fallar.call_deferred("Aquí solo se puede jugar por internet")
+		return
+	var par: MultiplayerPeer = ClassDB.instantiate("ENetMultiplayerPeer")
+	if par.call("create_client", ip.strip_edges(), PUERTO) != OK:
 		_fallar.call_deferred("No se pudo conectar")
 		return
 	multiplayer.multiplayer_peer = par
 	activa = true
-	_espera_conexion = 6.0 if _es_local(ip) else 12.0
+	_espera_conexion = 6.0
+
+
+## Abre una sala en el relevo. El código llega después (señal jugadores_cambiaron).
+func crear_sala_online() -> void:
+	salir()
+	var par := ParRelevo.new()
+	var saludo := { "t": "crear", "juego": JUEGO, "version": VERSION, "nombre": Juego.nombre }
+	if par.abrir(servidor(), true, saludo) != OK:
+		_fallar.call_deferred("No se pudo conectar al servidor")
+		return
+	par.codigo_listo.connect(func(c: String) -> void:
+		codigo = c
+		_espera_conexion = 0.0
+		_anuncio = 0.0
+		jugadores_cambiaron.emit())
+	multiplayer.multiplayer_peer = par
+	activa = true
+	online = true
+	jugadores = { 1: { "nombre": Juego.nombre, "color": 0 } }
+	_espera_conexion = ESPERA_ONLINE
+	jugadores_cambiaron.emit()
+
+
+func unirse_online(cual: String) -> void:
+	salir()
+	cual = cual.strip_edges().to_upper()
+	if cual.length() != LARGO_CODIGO:
+		_fallar.call_deferred("El código tiene %d letras" % LARGO_CODIGO)
+		return
+	var par := ParRelevo.new()
+	if par.abrir(servidor(), false, { "t": "unirse", "juego": JUEGO, "codigo": cual }) != OK:
+		_fallar.call_deferred("No se pudo conectar al servidor")
+		return
+	multiplayer.multiplayer_peer = par
+	activa = true
+	online = true
+	codigo = cual
+	_espera_conexion = ESPERA_ONLINE
+
+
+## Por internet los invitados ven a los zombies con más retraso: se les perdona más la puntería.
+func holgura() -> float:
+	return 9.0 if online else 5.0
+
+
+## La sala abierta todavía espera su código del relevo.
+func abriendo() -> bool:
+	return activa and online and codigo == ""
 
 
 func salir() -> void:
@@ -169,18 +172,14 @@ func salir() -> void:
 		_respondedor = null
 	if activa and multiplayer.multiplayer_peer:
 		multiplayer.multiplayer_peer.close()
-	elif _enlace:
-		_enlace.close()
-	_despedida = _enlace
-	_enlace = null
-	por_internet = false
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	activa = false
+	online = false
+	codigo = ""
 	en_partida = false
 	_espera_conexion = 0.0
 	jugadores.clear()
 	listos.clear()
-	_cerrar_internet()
 
 
 func _fallar(motivo: String) -> void:
@@ -188,27 +187,41 @@ func _fallar(motivo: String) -> void:
 	fallo.emit(motivo)
 
 
+## Lo que dijo el relevo al cortar, si fue por internet.
+func _motivo_relevo() -> String:
+	var par := multiplayer.multiplayer_peer as ParRelevo
+	return par.motivo if par else ""
+
+
+func _al_fallar_conexion() -> void:
+	var motivo := _motivo_relevo()
+	if motivo == "":
+		motivo = "No se pudo conectar al servidor" if online else "No se pudo conectar"
+	_fallar(motivo)
+
+
+## Con ENet, aguanta cortes cortos del Wi-Fi antes de dar por perdida la conexión.
+func _aguantar_cortes(id: int) -> void:
+	var par: Object = multiplayer.multiplayer_peer
+	if par.is_class("ENetMultiplayerPeer"):
+		var otro: Object = par.call("get_peer", id)
+		if otro:
+			otro.call("set_timeout", 64, 12000, 25000)
+
+
 func _al_conectar() -> void:
-	_aguantar(1)
+	_aguantar_cortes(1)
 	_registrar.rpc_id(1, VERSION, Juego.nombre)
-
-
-## LAN: aguanta cortes cortos del Wi-Fi antes de dar por perdida la conexión.
-func _aguantar(id: int) -> void:
-	var enet := multiplayer.multiplayer_peer as ENetMultiplayerPeer
-	var par: ENetPacketPeer = enet.get_peer(id) if enet else null
-	if par:
-		par.set_timeout(64, 12000, 25000)
 
 
 func _al_perder_servidor() -> void:
 	var jugando := en_partida
-	motivo_corte = _enlace.motivo if _enlace else ""
+	var motivo := _motivo_relevo()
 	salir()
 	if jugando:
 		conexion_perdida.emit()
 	else:
-		fallo.emit(motivo_corte if motivo_corte != "" else "Se cerró la sala")
+		fallo.emit(motivo if motivo != "" else "Se cerró la sala")
 
 
 func _al_irse(id: int) -> void:
@@ -239,7 +252,7 @@ func _registrar(version: int, nombre: String) -> void:
 	while usados.has(color):
 		color += 1
 	jugadores[id] = { "nombre": Juego.limpiar_nombre(nombre), "color": color }
-	_aguantar(id)
+	_aguantar_cortes(id)
 	_difundir_lista()
 	if en_partida:
 		_iniciar.rpc_id(id, partida, Juego.dificultad)
@@ -273,119 +286,6 @@ func _lista(nueva: Dictionary) -> void:
 	if primera:
 		conectado.emit()
 	jugadores_cambiaron.emit()
-
-
-# --- Por internet -----------------------------------------------------------------
-# El celular del anfitrión es el servidor. Para que le lleguen conexiones de fuera hay que
-# pedirle al módem que abra el puerto (UPnP). Si el proveedor comparte una misma dirección entre
-# muchos clientes (CGNAT, lo normal en datos móviles), no hay forma de recibirlas.
-
-func abrir_internet() -> void:
-	if not activa or not multiplayer.is_server() or codigo != "" or (_hilo and _hilo.is_alive()):
-		return
-	if _hilo:
-		_hilo.wait_to_finish()
-	aviso_internet = "Pidiéndole permiso al módem..."
-	internet_cambio.emit()
-	_hilo = Thread.new()
-	_hilo.start(_pedir_puerto)
-
-
-## Corre aparte: tarda varios segundos.
-func _pedir_puerto() -> void:
-	var u := UPNP.new()
-	var ip := ""
-	var motivo := ""
-	if u.discover(2500, 2) != UPNP.UPNP_RESULT_SUCCESS or u.get_gateway() == null or not u.get_gateway().is_valid_gateway():
-		motivo = "Tu módem no contestó. Necesitas Wi-Fi y que tenga UPnP activado"
-	elif u.add_port_mapping(PUERTO, PUERTO, "Ultima Fogata", "UDP", 0) != UPNP.UPNP_RESULT_SUCCESS:
-		motivo = "Tu módem no dejó abrir la sala"
-	else:
-		ip = u.query_external_address()
-		if not ip.is_valid_ip_address() or ip.contains(":") or _es_local(ip):
-			u.delete_port_mapping(PUERTO, "UDP")
-			motivo = "Tu proveedor de internet no deja recibir conexiones"
-			ip = ""
-	_puerto_listo.call_deferred(u, ip, motivo)
-
-
-func _puerto_listo(u: UPNP, ip: String, motivo: String) -> void:
-	if _hilo:
-		_hilo.wait_to_finish()
-		_hilo = null
-	if ip != "" and not (activa and multiplayer.is_server()):
-		u.delete_port_mapping(PUERTO, "UDP") # Ya cerró la sala
-		return
-	aviso_internet = motivo
-	if ip != "":
-		_modem = u
-		codigo = codigo_de(ip)
-	internet_cambio.emit()
-
-
-func _cerrar_internet() -> void:
-	codigo = ""
-	aviso_internet = ""
-	if _modem:
-		var u := _modem
-		_modem = null
-		WorkerThreadPool.add_task(func() -> void: u.delete_port_mapping(PUERTO, "UDP"))
-
-
-## Direcciones que solo sirven dentro de una red (o que el proveedor comparte entre clientes).
-func _es_local(d: String) -> bool:
-	var p := d.split(".")
-	return d.begins_with("192.168.") or d.begins_with("10.") or d.begins_with("127.") or _es_172_privada(d) or (p.size() == 4 and p[0] == "100" and int(p[1]) >= 64 and int(p[1]) <= 127)
-
-
-## La IP como siete letras fáciles de dictar, con dígito de control.
-func codigo_de(ip: String) -> String:
-	var n := 0
-	for parte in ip.split("."):
-		n = n * 256 + int(parte)
-	n = n * 8 + _control(n)
-	var res := ""
-	for i in 7:
-		res = LETRAS[n % 32] + res
-		n /= 32
-	return res.left(3) + "-" + res.substr(3)
-
-
-## Devuelve "" si el código no es válido.
-func ip_de(texto: String) -> String:
-	var limpio := texto.to_upper().replace("-", "").replace(" ", "")
-	if limpio.length() != 7:
-		return ""
-	var n := 0
-	for c in limpio:
-		var v := LETRAS.find(c)
-		if v < 0:
-			return ""
-		n = n * 32 + v
-	var ip := n / 8
-	if n % 8 != _control(ip):
-		return ""
-	return "%d.%d.%d.%d" % [ip >> 24 & 255, ip >> 16 & 255, ip >> 8 & 255, ip & 255]
-
-
-func _control(n: int) -> int:
-	return (n % 7 + n / 1000 % 7) % 8
-
-
-## Dirección de una VPN como Tailscale o ZeroTier, si hay una: también sirve para jugar de lejos.
-func ip_vpn() -> String:
-	for tarjeta in IP.get_local_interfaces():
-		var nombre_t := String(tarjeta.name).to_lower()
-		if nombre_t.begins_with("tun") or nombre_t.begins_with("zt") or nombre_t.begins_with("tailscale"):
-			for d: String in tarjeta.addresses:
-				if d.is_valid_ip_address() and not d.contains(":"):
-					return d
-	return ""
-
-
-func _exit_tree() -> void:
-	if _hilo:
-		_hilo.wait_to_finish()
 
 
 # --- Empezar la partida ---------------------------------------------------------
@@ -447,6 +347,25 @@ func dejar_de_buscar() -> void:
 		_buscador = null
 	_por_sondear.clear()
 	salas.clear()
+	_buscando_online = false
+	if _vestibulo:
+		_vestibulo.close()
+		_vestibulo = null
+	_vestibulo_abierto = false
+	salas_online.clear()
+
+
+## Pide al relevo la lista de salas abiertas por internet, cada pocos segundos.
+func buscar_online() -> void:
+	if _buscando_online:
+		return
+	_buscando_online = true
+	_pausa_vestibulo = 0.0
+
+
+## Ya hay conexión con el relevo para ver las salas.
+func vestibulo_listo() -> bool:
+	return _vestibulo_abierto
 
 
 ## Direcciones de este aparato en la red local (sin datos móviles ni VPN).
@@ -474,22 +393,22 @@ func _process(delta: float) -> void:
 	if _espera_conexion > 0.0:
 		_espera_conexion -= delta
 		if _espera_conexion <= 0.0:
-			_fallar("El servidor no contestó. ¿Tienes internet?" if _enlace else "No hubo respuesta. Revisa el código o el Wi-Fi")
-	if _enlace and not activa:
-		# Todavía no es la conexión del juego, así que se atiende aquí.
-		_enlace.poll()
-		if _enlace.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
-			_abrir_con_enlace()
-		elif _enlace.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED:
-			_fallar(_enlace.motivo)
-	if _despedida:
-		_despedida._ws.poll()
-		if _despedida._ws.get_ready_state() == WebSocketPeer.STATE_CLOSED:
-			_despedida = null
+			_fallar("El servidor no respondió. Intenta otra vez" if online else "No hubo respuesta. ¿Están en el mismo Wi-Fi?")
 	if _respondedor:
 		_contestar()
 	if _buscador:
 		_preguntar(delta)
+	if _buscando_online:
+		_preguntar_online(delta)
+	if online and activa and multiplayer.is_server():
+		_anuncio -= delta
+		var par := multiplayer.multiplayer_peer as ParRelevo
+		if _anuncio <= 0.0 and par:
+			_anuncio = 4.0
+			par.anunciar({
+				"nombre": Juego.nombre, "jugadores": jugadores.size(), "version": VERSION,
+				"dia": Canal.mundo.ciclo.numero if Canal.mundo else 0,
+			})
 
 
 func _contestar() -> void:
@@ -539,4 +458,53 @@ func _preguntar(delta: float) -> void:
 			"version": int(datos.get("version", 0)),
 			"visto": Time.get_ticks_msec(),
 		}
+		salas_cambiaron.emit()
+
+
+# --- Salas por internet -------------------------------------------------------------
+
+func _preguntar_online(delta: float) -> void:
+	_pausa_vestibulo -= delta
+	if not _vestibulo:
+		if _pausa_vestibulo > 0.0:
+			return
+		_vestibulo = WebSocketPeer.new()
+		if _vestibulo.connect_to_url(servidor()) != OK:
+			_vestibulo = null
+			_pausa_vestibulo = 5.0
+			return
+	_vestibulo.poll()
+	var estado := _vestibulo.get_ready_state()
+	if estado == WebSocketPeer.STATE_CLOSED:
+		# Sin internet o el servidor sigue despertando: se reintenta.
+		_vestibulo = null
+		_pausa_vestibulo = 5.0
+		if _vestibulo_abierto or not salas_online.is_empty():
+			_vestibulo_abierto = false
+			salas_online.clear()
+			salas_cambiaron.emit()
+		return
+	if estado != WebSocketPeer.STATE_OPEN:
+		return
+	if not _vestibulo_abierto:
+		_vestibulo_abierto = true
+		_pausa_vestibulo = 0.0
+		salas_cambiaron.emit()
+	if _pausa_vestibulo <= 0.0:
+		_pausa_vestibulo = 3.0
+		_vestibulo.send_text(JSON.stringify({ "t": "listar", "juego": JUEGO }))
+	while _vestibulo.get_available_packet_count() > 0:
+		var datos: Variant = JSON.parse_string(_vestibulo.get_packet().get_string_from_utf8())
+		if not (datos is Dictionary) or datos.get("t") != "salas" or not (datos.get("lista") is Array):
+			continue
+		salas_online.clear()
+		for s: Variant in datos.lista:
+			if not (s is Dictionary) or str(s.get("codigo", "")).length() != LARGO_CODIGO:
+				continue
+			salas_online[str(s.codigo)] = {
+				"nombre": Juego.limpiar_nombre(str(s.get("nombre", ""))),
+				"jugadores": int(s.get("jugadores", 1)),
+				"dia": int(s.get("dia", 0)),
+				"version": int(s.get("version", 0)),
+			}
 		salas_cambiaron.emit()

@@ -14,7 +14,6 @@ var racha := 0 ## Igual, hacia el siguiente ataque aéreo de quien usa este apar
 var cazas := 0
 var regalo := false ## Truco de pruebas: la siguiente partida empieza con una mascota
 var nombre := "Jugador"
-var servidor := "" ## Dirección escrita a mano, si Red.SERVIDOR está vacía
 var sonido_activo := true
 var minimapa := true
 var cargar_partida := false ## El menú lo activa al tocar "Continuar"
@@ -33,7 +32,6 @@ func _ready() -> void:
 		sin_mascota = cfg.get_value("juego", "sin_mascota", 0)
 		racha = cfg.get_value("juego", "racha", 0)
 		cazas = cfg.get_value("juego", "cazas", 0)
-		servidor = cfg.get_value("juego", "servidor", "")
 		minimapa = cfg.get_value("juego", "minimapa", true)
 		sonido_activo = cfg.get_value("juego", "sonido", true)
 
@@ -48,7 +46,6 @@ func guardar_ajustes() -> void:
 	cfg.set_value("juego", "nombre", nombre)
 	cfg.set_value("juego", "sonido", sonido_activo)
 	cfg.set_value("juego", "minimapa", minimapa)
-	cfg.set_value("juego", "servidor", servidor)
 	cfg.save(RUTA_AJUSTES)
 
 

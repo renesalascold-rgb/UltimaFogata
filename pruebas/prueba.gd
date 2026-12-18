@@ -239,7 +239,6 @@ func _ready() -> void:
 	await _armas()
 
 	await _mascotas()
-	_codigos()
 	await _tipos()
 	await _vehiculos()
 	await _carritos()
@@ -922,16 +921,3 @@ func _tipos() -> void:
 	Juego.racha = 0
 	Juego.cazas = 0
 
-
-func _codigos() -> void:
-	print("Código de sala")
-	var bien := true
-	for i in 500:
-		var ip := "%d.%d.%d.%d" % [randi() % 223 + 1, randi() % 256, randi() % 256, randi() % 256]
-		bien = bien and Red.ip_de(Red.codigo_de(ip).to_lower()) == ip
-	ok(bien, "ida y vuelta de 500 direcciones (187.190.12.34 = %s)" % Red.codigo_de("187.190.12.34"))
-	ok(Red.ip_de("ABC") == "" and Red.ip_de("OOO-1111") == "", "los códigos mal escritos se rechazan")
-	ok(["https://uf.rene.workers.dev/", " uf.rene.workers.dev", "wss://uf.rene.workers.dev"].all(func(d: String) -> bool: return Red.normalizar_servidor(d) == "wss://uf.rene.workers.dev"), "la dirección del servidor vale como la copien")
-	ok(Red.normalizar_servidor("hola") == "" and Red.normalizar_servidor("a b.com") == "" and Red.normalizar_servidor("") == "", "y lo que no es dirección se rechaza")
-	ok(Red.es_codigo("kk755") and not Red.es_codigo("KK7O5") and not Red.es_codigo("192.168.1.5") and not Red.es_codigo("ABC-DEFG"), "distingue un código de sala de una IP")
-	ok(Red._es_local("100.72.3.4") and Red._es_local("192.168.1.2") and not Red._es_local("187.190.12.34"), "reconoce las direcciones que no sirven por internet")

@@ -50,19 +50,23 @@ De 2 a 4 personas en el mismo Wi-Fi, o conectadas a la zona Wi-Fi de uno de los 
 Todos necesitan la misma versión. Si el anfitrión sale, se acaba la partida; se guarda en su celular en cada
 amanecer. Algunos Wi-Fi públicos o de escuela no dejan que los aparatos se vean entre sí: ahí usen la zona Wi-Fi.
 
-### Por internet
-Uno toca Crear por internet y les pasa el código de cinco letras; los demás lo escriben y tocan Entrar. Sirve con cualquier
-Wi-Fi o con datos. Necesita el servidor intermediario de la carpeta `servidor/`: ahí dice cómo publicarlo gratis.
-Gasta unos 60 MB por hora por jugador. Si al anfitrión se le va el internet, se cierra la sala.
-
-Sin servidor quedan dos caminos: Abrir también por internet, en la sala de Wi-Fi (UPnP, depende del módem), o que todos
-instalen Tailscale y escriban la IP que sale marcada como VPN.
-
 Por Bluetooth, sin probar: activar "Anclaje a red por Bluetooth" en el anfitrión y conectar a los demás.
+
+## Jugar en grupo por internet
+Igual que en LAN, pero en la pestaña Internet: el anfitrión toca Crear sala y les pasa el código de 4 letras,
+o los demás la eligen en la lista de salas abiertas. Se pueden juntar celulares, PC y navegador.
+Pasa por un servidor intermediario (relevo, carpeta `servidor/`, ver su `LEEME.md`); el anfitrión sigue
+decidiendo todo. La dirección del servidor está en `scripts/red.gd` (`SERVIDOR`).
+
+## Versión web
+Cada cambio en `main` se exporta solo y se publica en <https://renesalascold-rgb.github.io/UltimaFogata/>
+(`.github/workflows/web.yml`). En el navegador solo hay juego por internet: no hay LAN.
+Una sola vez: en GitHub, Settings > Pages > Source: GitHub Actions.
 
 ## Pruebas
     godot --headless res://pruebas/prueba.tscn
     bash pruebas/lan.sh
+    ONLINE=1 bash pruebas/lan.sh   # lo mismo, por el relevo (necesita Node)
     godot --headless --fixed-fps 60 res://pruebas/bot.tscn -- partidas=3 dificultad=media
 
 La primera revisa las reglas, la segunda abre varios juegos conectados por LAN y la tercera juega partidas sola

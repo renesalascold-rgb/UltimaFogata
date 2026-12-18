@@ -1,10 +1,11 @@
 extends Node
 ## Prueba del multijugador con juegos reales conectados entre sí. La lanza pruebas/lan.sh
 ## El anfitrión da órdenes a los clientes, y al final compara las copias.
+## Con ONLINE=1 bash pruebas/lan.sh todo pasa por el relevo (servidor/) en vez del Wi-Fi.
 
 var rol := "anfitrion"
 var fotos := ""
-var via := "" ## "servidor" = por el servidor intermediario, con el código en un archivo
+var online := false
 var fallos := 0
 var respuestas := {}
 var m: Mundo:
@@ -38,9 +39,8 @@ func _ready() -> void:
 	process_mode = PROCESS_MODE_ALWAYS
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("rol="): rol = a.trim_prefix("rol=")
-		if a.begins_with("via="): via = a.trim_prefix("via=")
-		if a.begins_with("retraso="): Enlace.retraso = int(a.trim_prefix("retraso="))
 		if a.begins_with("fotos="): fotos = a.trim_prefix("fotos=")
+		if a == "online=1": online = true
 	name = "PruebaLan"
 	_preparar.call_deferred()
 
@@ -49,7 +49,6 @@ func _preparar() -> void:
 	# Queda fuera de la escena para sobrevivir a los cambios de pantalla.
 	get_tree().current_scene = null
 	Juego.nombre = { "anfitrion": "René", "ana": "Ana", "beto": "Beto", "cris": "Cris", "dora": "Dora" }[rol]
-	if via != "": Juego.servidor = OS.get_environment("SERVIDOR")
 	get_tree().change_scene_to_file("res://escenas/sala.tscn")
 	await esperar(0.3)
 	if rol == "anfitrion":
@@ -71,21 +70,16 @@ func cliente() -> void:
 	Red.fallo.connect(func(motivo: String) -> void:
 		print("[%s] rechazado: %s" % [rol, motivo])
 		get_tree().quit())
-	if via != "":
-		var archivo := OS.get_environment("T") + "/codigo"
-		await hasta(func() -> bool: return FileAccess.file_exists(archivo), 20.0)
-		var c := FileAccess.get_file_as_string(archivo).strip_edges()
-		print("[%s] entra con el código %s" % [rol, c])
-		get_tree().current_scene._entrar(c.to_lower())
-		return
 	# Entra como una persona: espera a que la sala aparezca en la lista.
-	if not await hasta(func() -> bool: return not Red.salas.is_empty(), 20.0):
+	Red.preferir_online = online
+	var salas: Dictionary = Red.salas_online if online else Red.salas
+	if not await hasta(func() -> bool: return not salas.is_empty(), 20.0):
 		print("[%s] no encontró ninguna sala" % rol)
 		get_tree().quit(1)
 		return
 	if rol == "ana": await foto("lista")
-	var ip: String = Red.salas.keys()[0]
-	print("[%s] encontró la sala de %s en %s" % [rol, Red.salas[ip].nombre, ip])
+	var ip: String = salas.keys()[0]
+	print("[%s] encontró la sala de %s en %s" % [rol, salas[ip].nombre, ip])
 	get_tree().current_scene._entrar(ip)
 
 
@@ -191,22 +185,17 @@ func id_de(nombre: String) -> int:
 func anfitrion() -> void:
 	seed(9)
 	print("Sala")
-	if via == "":
-		ok(Red.crear_sala() == "", "se abre la sala")
+	if online:
+		Red.crear_sala_online()
+		ok(await hasta(func() -> bool: return Red.codigo != "", 15.0), "se abre la sala en internet (%s)" % Red.codigo)
 	else:
-		get_tree().current_scene._crear_internet()
-		ok(await hasta(func() -> bool: return Red.activa, 12.0) and Red.es_codigo(Red.codigo), "se abre la sala con el código %s" % Red.codigo)
-		var f := FileAccess.open(OS.get_environment("T") + "/codigo", FileAccess.WRITE)
-		f.store_string(Red.codigo)
-		f.close()
+		ok(Red.crear_sala() == "", "se abre la sala")
 	ok(await hasta(func() -> bool: return Red.jugadores.size() == 3, 25.0), "dos jugadores la encuentran solos y entran (%d)" % Red.jugadores.size())
 	var colores := {}
 	for j in Red.jugadores.values(): colores[j.color] = true
 	ok(colores.size() == 3, "cada quien con su color")
 	await esperar(0.3)
 	await foto("sala")
-	if via == "": Red.abrir_internet()
-	if via == "": ok(await hasta(func() -> bool: return Red._hilo == null, 12.0) and Red.codigo == "" and Red.aviso_internet != "", "sin módem compatible avisa y la sala sigue: \"%s\"" % Red.aviso_internet)
 	Juego.elegir_dificultad("dificil")
 	Red.empezar(false)
 	ok(await hasta(func() -> bool: return m != null and m.jugadores.size() == 3), "los tres aparecen en el mapa")
