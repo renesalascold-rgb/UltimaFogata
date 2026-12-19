@@ -1,43 +1,51 @@
 name: Publicar release
+# Publica un release con el APK cada vez que la compilación sale bien (y también a mano desde Actions).
 on:
-  push:
-    branches: [main, master]
-    paths: ['.github/workflows/release.yml']
+  workflow_run:
+    workflows: ["APK"]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: write
   actions: read
 jobs:
   release:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
       APP: "Última Fogata"
-      TAG: "v1.0"
+      BUILD: "APK"
+      RUN_ID: ${{ github.event.workflow_run.id }}
     steps:
-      - name: Buscar la última compilación buena y su APK
+      - name: Buscar la compilación y su APK
         run: |
           set -e
-          EXISTE=0; if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then EXISTE=1; fi
-          for id in $(gh api "repos/$REPO/actions/runs?status=success&per_page=30" --jq '.workflow_runs[]|select(.name=="APK")|.id'); do
-            n=$(gh api "repos/$REPO/actions/runs/$id/artifacts" --jq '[.artifacts[]|select(.expired|not)]|length')
-            if [ "$n" -gt 0 ]; then RUN=$id; break; fi
-          done
+          RUN="$RUN_ID"
+          if [ -z "$RUN" ]; then
+            for id in $(gh api "repos/$REPO/actions/runs?status=success&per_page=40" --jq ".workflow_runs[]|select(.name==\"$BUILD\")|.id"); do
+              n=$(gh api "repos/$REPO/actions/runs/$id/artifacts" --jq '[.artifacts[]|select(.expired|not)]|length')
+              if [ "$n" -gt 0 ]; then RUN=$id; break; fi
+            done
+          fi
           [ -n "$RUN" ] || { echo "No hay APK compilado"; exit 1; }
+          N=$(gh api "repos/$REPO/actions/runs/$RUN" --jq .run_number)
           SHA=$(gh api "repos/$REPO/actions/runs/$RUN" --jq .head_sha)
+          TAG="v1.$N"
+          if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then echo "Ya existe $TAG"; exit 0; fi
           gh run download "$RUN" -R "$REPO" -D out
           mkdir -p dist
           mapfile -t apks < <(find out -type f -name '*.apk')
           if [ ${#apks[@]} -eq 1 ]; then cp "${apks[0]}" "dist/${APP// /}-${TAG}.apk"
           elif [ ${#apks[@]} -gt 1 ]; then for f in "${apks[@]}"; do cp "$f" dist/; done
-          else find out -type f -exec cp {} dist/ \; ; fi
+          else find out -type f ! -name '*.tar' -exec cp {} dist/ \; ; fi
           ls -la dist
-          NOTES="Primera versión de **${APP}** para Android.
+          NOTES="Nueva versión de **${APP}** para Android (${TAG}).
 
-          **Cómo instalar:** descarga el archivo .apk en tu celular, ábrelo y permite instalar apps de esta fuente si te lo pide.
+          **Cómo instalar:** descarga el archivo .apk en tu celular, ábrelo y permite instalar apps de esta fuente si te lo pide. Si ya la tienes, se instala encima sin perder tus datos.
 
           Hecha por René Salas, programando con ayuda de IA.
           ¿Te gustó? Apóyame en Ko-fi: https://ko-fi.com/srcoldplaysp"
-          if [ "$EXISTE" = 1 ]; then gh release upload "$TAG" dist/* -R "$REPO" --clobber; gh release delete-asset "$TAG" artifact.tar -R "$REPO" -y || true; exit 0; fi
-          gh release create "$TAG" dist/* -R "$REPO" --target "$SHA" --title "$APP $TAG" --notes "$NOTES"
+          gh release create "$TAG" dist/* -R "$REPO" --target "$SHA" --title "$APP $TAG" --notes "$NOTES" --latest
