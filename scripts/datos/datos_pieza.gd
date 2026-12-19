@@ -15,4 +15,5 @@ class_name DatosPieza extends Resource
 @export var pide_banco := false ## Solo se construye si ya hay un banco de trabajo
 @export var dano := 0 ## Daño a los zombies que la pisan
 @export var luz := 0.0 ## Tamaño de la luz (0 = sin luz)
-@export var reforzar := "" ## Id de la pieza sobre la que se puede poner para reforzarla
+@export var reforzar := "" ## Id de la pieza que refuerza: se pone encima y comparte su casilla en la barra
+@export var guarda := 0 ## Cuánto agranda el almacén del grupo (cofres)
