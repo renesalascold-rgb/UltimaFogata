@@ -317,10 +317,11 @@ func pisoton(z: Zombie) -> void:
 ## Un Gordo revienta: lastima a todos, también a los demás zombies.
 func reventar(z: Zombie) -> void:
 	_caer_encima(z.position, z.datos)
+	var antes := mundo.autor # Puede reventar a media tanda de golpes: el resto sigue siendo de quien pegaba
 	mundo.autor = z.autor if is_instance_valid(z.autor) else null
 	for otro in _cerca(z.position, z.datos.especial_radio):
 		otro.recibir_dano(mundo.ciclo.vida_de(z.datos.especial_dano * 2), z.position.direction_to(otro.position) * 200.0)
-	mundo.autor = null
+	mundo.autor = antes
 	Canal.efecto("revienta", z.position, "¡Plop!", z.datos.color)
 
 

@@ -272,7 +272,6 @@ func _process(delta: float) -> void:
 	var j := mundo.jugador
 	j.mover = _joystick.valor
 	_barras.queue_redraw()
-	_reloj.queue_redraw()
 	_companeros.queue_redraw()
 	if _mini.visible and Engine.get_process_frames() % 4 == 0:
 		_mini.queue_redraw()
@@ -281,6 +280,7 @@ func _process(delta: float) -> void:
 	if _pausa_revision > 0.0:
 		return
 	_pausa_revision = 0.1
+	_reloj.queue_redraw() # Cuenta zombies y dibuja letras: con 10 veces por segundo sobra
 	var o := mundo.objetivo()
 	var nombres := { "subir": "volante", "bajar": "bajar", "levantar": "vida", "abrir": "mano", "tomar": "mano", "comprar": "mano", "adoptar": "mano", "recolectar": "mano", "reparar": "reparar", "banco": "martillo" }
 	var nombre: String = "mano" if o.is_empty() else nombres[o[0]]
@@ -441,7 +441,7 @@ func _actualizar_inventario() -> void:
 		else:
 			_slots[i].poner(_iconos[p.id], "", Interfaz.CLARO, not mundo.tiene(p.costo))
 			_slots[i].pie = " " # Deja lugar para el costo
-	if not _barra.draw.is_connected(_dibujar_costos):
+	if not _barra.has_node("Costos"):
 		# Se dibuja encima de los botones.
 		var capa := Control.new()
 		capa.name = "Costos"

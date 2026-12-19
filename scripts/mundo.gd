@@ -50,6 +50,7 @@ var muertos_total := 0
 var piezas_perdidas := 0
 var solidos := PackedByteArray() ## Por casilla: 0 libre, 1 pared u objeto, 2 pieza que bloquea
 var vivos := 0 ## Zombies vivos, contados junto con la malla
+var _luces: Array[Estructura] = [] ## Piezas que alumbran: los zombies las buscan seguido
 var _malla := {} ## Casilla → zombies que están ahí; se rehace varias veces por segundo
 var _cuadriculas := {} ## costo de muro → AStarGrid2D
 var _cola_rutas: Array[Zombie] = []
@@ -291,8 +292,8 @@ func activos() -> Array[Jugador]:
 
 func presa_cercana(p: Vector2) -> Jugador:
 	var mejor: Jugador = null
-	for j in activos():
-		if mejor == null or j.position.distance_squared_to(p) < mejor.position.distance_squared_to(p):
+	for j: Jugador in jugadores.values(): # Sin armar la lista de activos(): lo llama cada zombie
+		if not j.muerto and (mejor == null or j.position.distance_squared_to(p) < mejor.position.distance_squared_to(p)):
 			mejor = j
 	return mejor
 
@@ -583,6 +584,8 @@ func poner_estructura(pieza: DatosPieza, c: Vector2i, vida := -1) -> Estructura:
 		e.vida_cambiada.connect(func(x: Estructura) -> void: _vidas_nuevas[x.celda] = x)
 		Canal.pieza_puesta(pieza.id, c, e.vida)
 	estructuras[c] = e
+	if pieza.luz > 0.0:
+		_luces.append(e)
 	_actualizar_peso(c)
 	return e
 
@@ -608,6 +611,7 @@ func _al_destruir(e: Estructura) -> void:
 
 func quitar_estructura(e: Estructura) -> void:
 	estructuras.erase(e.celda)
+	_luces.erase(e)
 	_vidas_nuevas.erase(e.celda)
 	_actualizar_peso(e.celda)
 	e.queue_free()
@@ -636,9 +640,11 @@ func hay_banco() -> bool:
 
 func fogata_cercana(p: Vector2, radio: float) -> Estructura:
 	var mejor: Estructura = null
-	for e: Estructura in estructuras.values():
-		if e.datos.luz > 0.0 and e.position.distance_to(p) < radio:
-			radio = e.position.distance_to(p)
+	var r2 := radio * radio
+	for e in _luces:
+		var d2 := e.position.distance_squared_to(p)
+		if d2 < r2:
+			r2 = d2
 			mejor = e
 	return mejor
 
@@ -1061,7 +1067,7 @@ func _procesar_horda(delta: float) -> void:
 		if soltar_zombie(_elegir_tipo(), _punto_de_salida(), true):
 			_por_salir -= 1
 	# Si ya no queda ninguno, no se hace esperar al jugador.
-	if _pendientes.is_empty() and _por_salir == 0 and _titanes.is_empty() and zombies_vivos() == 0:
+	if _pendientes.is_empty() and _por_salir == 0 and _titanes.is_empty() and vivos == 0:
 		_noche_limpia += delta
 		if _noche_limpia > 3.0:
 			ciclo.avanzar()
@@ -1158,13 +1164,15 @@ func _physics_process(delta: float) -> void:
 		_calcular_ruta(z)
 	if Engine.get_physics_frames() % 3 == 0:
 		_rehacer_malla()
+		# Las trampas se revisan con la malla recién hecha; 20 veces por segundo alcanza para una recarga de 0.8 s.
+		if vivos > 0:
+			for e: Estructura in a_ras.get_children():
+				if e.lista():
+					e.intentar_trampa(cerca_de(e.position))
 	_pausa_poblar -= delta
 	if _pausa_poblar <= 0.0 and ciclo.fase in [Ciclo.Fase.DIA, Ciclo.Fase.ATARDECER] and not _terminada:
 		_pausa_poblar = 0.5
 		_poblar()
-	for e: Estructura in a_ras.get_children():
-		if e.lista():
-			e.intentar_trampa(cerca_de(e.position))
 	if not Red.listos.is_empty():
 		_difundir(delta)
 
