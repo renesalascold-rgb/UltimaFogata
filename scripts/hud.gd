@@ -13,6 +13,8 @@ var _dedo_obra := -1
 var _pausa_revision := 0.0
 var _piezas_orden: Array = []
 var _slots: Array[BotonTactil] = []
+var _en_casilla: Array = [] ## Lo que muestra cada casilla: la pieza o su versión reforzada
+var _refuerzos := {} ## Id de pieza → su versión reforzada (comparten casilla)
 var _numeros := {}
 var _paso_pista := 0
 
@@ -128,9 +130,14 @@ func _crear() -> void:
 	_atacar.draw.connect(_dibujar_carga)
 	_raiz.add_child(_barra)
 	_barra.hide()
-	_piezas_orden = mundo.piezas.values()
+	# Las versiones reforzadas no ocupan casilla: se eligen tocando otra vez la de su pieza.
+	_piezas_orden = mundo.piezas.values().filter(func(p: DatosPieza) -> bool: return p.reforzar == "")
 	_piezas_orden.sort_custom(func(a: DatosPieza, b: DatosPieza) -> bool: return a.orden < b.orden)
 	_piezas_orden.append(null)
+	_en_casilla = _piezas_orden.duplicate()
+	for p: DatosPieza in mundo.piezas.values():
+		if p.reforzar != "":
+			_refuerzos[p.reforzar] = p
 	for i in _piezas_orden.size():
 		var b := BotonTactil.crear(Vector2(29, 32), false)
 		b.position = Vector2(i * 30, 0)
@@ -167,7 +174,7 @@ func _acomodar() -> void:
 	for i in 3:
 		_ranuras[i].position = Vector2(x0 + i * 29, v.y - 33)
 	_comer.position = Vector2(x0 + 87, v.y - 33)
-	_barra.position = Vector2(maxf(floorf((v.x - 180.0) / 2.0), _margen + 80.0), v.y - 35)
+	_barra.position = Vector2(maxf(floorf((v.x - _slots.size() * 30.0) / 2.0), _margen + 80.0), v.y - 35)
 	_aviso.position = Vector2(0, 36)
 	_aviso.size = Vector2(v.x, 20)
 	_pista.position = Vector2(60, 24)
@@ -247,13 +254,18 @@ func alternar_construccion() -> void:
 	_construir.icono = Interfaz.icono("cerrar" if construyendo else "martillo")
 	_construir.queue_redraw()
 	if construyendo:
-		elegir_pieza(_piezas_orden.find(pieza) if pieza else 0)
+		elegir_pieza(maxi(_en_casilla.find(pieza), 0) if pieza else 0, false)
 	mundo.get_node("Cuadricula").visible = construyendo
 	Sonido.tocar("boton")
 
 
-func elegir_pieza(i: int) -> void:
-	pieza = _piezas_orden[i]
+## `alternar`: tocar la casilla ya elegida cambia entre la pieza y su versión reforzada.
+func elegir_pieza(i: int, alternar := true) -> void:
+	var base: DatosPieza = _piezas_orden[i]
+	if alternar and base and pieza == _en_casilla[i] and _refuerzos.has(base.id):
+		_en_casilla[i] = _refuerzos[base.id] if _en_casilla[i] == base else base
+		Sonido.tocar("boton")
+	pieza = _en_casilla[i]
 	for k in _slots.size():
 		_slots[k].elegido = k == i
 		_slots[k].queue_redraw()
@@ -427,7 +439,7 @@ func _actualizar_inventario() -> void:
 	if not _barra.visible:
 		return
 	for i in _slots.size():
-		var p: DatosPieza = _piezas_orden[i]
+		var p: DatosPieza = _en_casilla[i]
 		if p == null:
 			_slots[i].poner(_icono_fijo("demoler"), "quitar", Interfaz.CLARO, false)
 			continue
@@ -456,7 +468,12 @@ func _dibujar_costos(capa: Control) -> void:
 		return
 	var fuente := ThemeDB.fallback_font if _aviso == null else _aviso.get_theme_font("font")
 	for i in _slots.size():
-		var p: DatosPieza = _piezas_orden[i]
+		var p: DatosPieza = _en_casilla[i]
+		if _piezas_orden[i] and _refuerzos.has(_piezas_orden[i].id):
+			# Dos puntitos arriba: esta casilla tiene versión reforzada; el encendido es el que está puesto.
+			for k in 2:
+				var encendido: bool = (k == 1) == (p != _piezas_orden[i])
+				capa.draw_rect(Rect2(i * 30 + 20 + k * 3, 3, 2, 2), Interfaz.AMARILLO if encendido else Color(Interfaz.CLARO, 0.35))
 		if p == null or (p.pide_banco and not mundo.hay_banco()):
 			continue
 		# Costo: número café = madera, número gris = chatarra.
@@ -469,8 +486,13 @@ func _dibujar_costos(capa: Control) -> void:
 			capa.draw_string(fuente, Vector2(x + 5, 28), str(int(p.costo[k])), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Interfaz.ROJO if falta else Interfaz.CLARO)
 			x += 11
 	if pieza:
-		capa.draw_string_outline(fuente, Vector2(0, -4), pieza.nombre, HORIZONTAL_ALIGNMENT_CENTER, 180, 8, 2, Interfaz.OSCURO)
-		capa.draw_string(fuente, Vector2(0, -4), pieza.nombre, HORIZONTAL_ALIGNMENT_CENTER, 180, 8, Interfaz.AMARILLO)
+		var texto := pieza.nombre
+		var base := _piezas_orden[maxi(_en_casilla.find(pieza), 0)] as DatosPieza
+		if base and _refuerzos.has(base.id):
+			texto += "  (toca otra vez: %s)" % ("madera" if pieza != base else "lámina")
+		var ancho := _slots.size() * 30.0
+		capa.draw_string_outline(fuente, Vector2(0, -4), texto, HORIZONTAL_ALIGNMENT_CENTER, ancho, 8, 2, Interfaz.OSCURO)
+		capa.draw_string(fuente, Vector2(0, -4), texto, HORIZONTAL_ALIGNMENT_CENTER, ancho, 8, Interfaz.AMARILLO)
 
 
 func _dibujar_barras() -> void:

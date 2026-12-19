@@ -52,6 +52,7 @@ var piezas_perdidas := 0
 var solidos := PackedByteArray() ## Por casilla: 0 libre, 1 pared u objeto, 2 pieza que bloquea
 var vivos := 0 ## Zombies vivos, contados junto con la malla
 var _luces: Array[Estructura] = [] ## Piezas que alumbran: los zombies las buscan seguido
+var _guardado := 0 ## Lo que suman los cofres al almacén
 var _malla := {} ## Casilla → zombies que están ahí; se rehace varias veces por segundo
 var _cuadriculas := {} ## costo de muro → AStarGrid2D
 var _cola_rutas: Array[Zombie] = []
@@ -319,7 +320,7 @@ func presa_cercana(p: Vector2) -> Jugador:
 # --- Almacén del grupo ------------------------------------------------------
 
 func capacidad() -> int:
-	return (mochila_grande if mejoras.has("mochila") else mochila) + mochila_por_companero * (jugadores.size() - 1)
+	return (mochila_grande if mejoras.has("mochila") else mochila) + mochila_por_companero * (jugadores.size() - 1) + _guardado
 
 
 func tiene(costo: Dictionary) -> bool:
@@ -610,6 +611,9 @@ func poner_estructura(pieza: DatosPieza, c: Vector2i, vida := -1) -> Estructura:
 	estructuras[c] = e
 	if pieza.luz > 0.0:
 		_luces.append(e)
+	if pieza.guarda > 0:
+		_guardado += pieza.guarda
+		inventario_cambiado.emit()
 	_actualizar_peso(c)
 	return e
 
@@ -636,6 +640,9 @@ func _al_destruir(e: Estructura) -> void:
 func quitar_estructura(e: Estructura) -> void:
 	estructuras.erase(e.celda)
 	_luces.erase(e)
+	if e.datos.guarda > 0:
+		_guardado -= e.datos.guarda
+		inventario_cambiado.emit()
 	_vidas_nuevas.erase(e.celda)
 	_actualizar_peso(e.celda)
 	e.queue_free()

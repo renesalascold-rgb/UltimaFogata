@@ -540,6 +540,23 @@ for k in range(2):
             else: rect(i,x,y-2,2,3,'metal2'); px(i,'sangre',(x,y-3),(x+1,y-2),(x,y))
     H.paste(i,(16*k,0))
 guardar(H,'trampa.png')
+H=lienzo(32,16)   # púas de lámina: base de metal y púas largas
+for k in range(2):
+    i=lienzo(16,16); rect(i,1,1,14,14,'lam3'); rect(i,2,2,12,12,'lam1')
+    for x in (2,6,10): rect(i,x,2,1,12,'lam3')
+    for x in (3,7,11):
+        for y in (4,8,12):
+            if k==0: rect(i,x,y-1,2,2,'metal1'); px(i,'metal2',(x,y-2))
+            else: rect(i,x,y-3,2,4,'metal2'); px(i,'blanco',(x,y-4)); px(i,'sangre',(x+1,y-3),(x,y))
+    H.paste(i,(16*k,0))
+guardar(H,'puas_lamina.png')
+im=lienzo(16,16); rect(im,0,0,16,16,'lam3'); rect(im,2,1,12,15,'lam2')   # puerta de lámina
+for x in (4,7,10,13): rect(im,x,1,1,15,'lam1')
+rect(im,2,4,12,2,'metal1'); rect(im,2,11,12,2,'metal1'); rect(im,2,4,12,1,'metal2'); rect(im,2,11,12,1,'metal2'); rect(im,11,8,2,2,'fuego1'); px(im,'oxido',(3,13),(4,14),(9,7)); guardar(im,'puerta_lamina.png')
+im=lienzo(16,16)   # cofre: madera con flejes de metal y cerradura dorada
+rect(im,2,7,12,8,'mad2'); rect(im,2,4,12,3,'mad3'); rect(im,3,3,10,1,'mad3'); rect(im,2,7,12,1,'mad0')
+rect(im,2,10,12,1,'mad1'); rect(im,4,3,2,12,'metal1'); rect(im,10,3,2,12,'metal1'); px(im,'metal2',(4,4),(10,4),(4,9),(10,9))
+rect(im,7,6,2,3,'fuego1'); px(im,'fuego2',(7,8)); contorno(im); guardar(sombra(im),'cofre.png')
 im=lienzo(16,16); rect(im,1,4,14,5,'mad3'); rect(im,1,9,14,2,'mad1'); rect(im,2,11,2,4,'mad1'); rect(im,12,11,2,4,'mad1'); rect(im,3,5,5,1,'metal2'); rect(im,3,6,2,1,'mad1'); rect(im,10,3,3,3,'metal1'); px(im,'fuego2',(11,7)); contorno(im); guardar(im,'banco.png')
 H=lienzo(32,16)   # grietas: daño medio, daño grave
 for k,pts in enumerate(([(4,3),(5,4),(5,5),(6,6),(11,9),(10,10),(10,11)],[(4,3),(5,4),(5,5),(6,6),(7,7),(6,8),(7,9),(11,9),(10,10),(10,11),(9,12),(12,3),(11,4),(12,5),(2,12),(3,13),(3,11),(13,13),(12,12)])):

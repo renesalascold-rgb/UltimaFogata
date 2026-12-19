@@ -1,0 +1,18 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/datos/datos_pieza.gd" id="1"]
+[ext_resource type="Texture2D" path="res://arte/puas_lamina.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+textura = ExtResource("2")
+id = "puas_lamina"
+nombre = "Púas de lámina"
+orden = 6
+costo = {"chatarra": 4}
+vida = 120
+material = "chatarra"
+dano = 20
+cuadros = 2
+pide_banco = true
+reforzar = "trampa"
