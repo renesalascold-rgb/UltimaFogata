@@ -136,7 +136,7 @@ func _ready() -> void:
 	ok(m.motivo_no_construir(m.piezas["muro"], base) != "", "no deja encerrarse dentro de un muro")
 	await esperar(0.3)
 	await foto("02_construir")
-	m.hud.elegir_pieza(5)
+	m.hud.elegir_pieza(m.hud._piezas_orden.size() - 1) # Quitar
 	tocar(pantalla(base + Vector2i(2, -2)), 3)
 	tocar(pantalla(base + Vector2i(2, -2)), 3, false)
 	ok(m.estructuras.size() == 4 and m.inventario.madera == 11, "quitar devuelve la mitad")
@@ -217,6 +217,11 @@ func _ready() -> void:
 	ok(m.inventario.madera == 9 and arbol.queda == 0, "un árbol da 5 y se agota")
 	arbol.revisar_dia(arbol.vuelve_el_dia)
 	ok(arbol.queda == 5, "reaparece días después")
+	sin_zombies()
+	var madera_antes: int = m.inventario.madera
+	m.jugador._dir = Vector2.LEFT # De lado: el golpe se voltea solo hacia el árbol
+	m.jugador.golpear()
+	ok(m.inventario.madera == madera_antes + 1 and arbol.queda == 4, "un golpe al árbol saca madera")
 	m.jugador.hambre = 50.0
 	m.jugador.comer()
 	ok(is_equal_approx(m.jugador.hambre, 75.0), "comer llena 25")
@@ -243,6 +248,19 @@ func _ready() -> void:
 	await _vehiculos()
 	await _carritos()
 	await _dificultades()
+
+	print("Muro de lámina")
+	await nuevo()
+	sin_zombies()
+	dar()
+	var cb := Mundo.a_celda(m.jugador.position)
+	m.poner_estructura(m.piezas["banco"], cb + Vector2i(-2, -2))
+	var cl := cb + Vector2i(2, 0)
+	m.poner_estructura(m.piezas["muro"], cl)
+	ok(m.motivo_no_construir(m.piezas["muro_lamina"], cl) == "", "la lámina se pone sobre un muro de madera")
+	ok(m.motivo_no_construir(m.piezas["puerta"], cl) != "", "otras piezas no")
+	m.ejecutar(m.jugador.id, "construir", ["muro_lamina", cl], m.jugador.position)
+	ok(m.estructuras[cl].datos.id == "muro_lamina" and m.estructuras[cl].vida == 150 and m.inventario.chatarra == 17, "lo refuerza y cobra 3 de chatarra")
 
 	print("Noche completa con 140 zombies")
 	await nuevo()

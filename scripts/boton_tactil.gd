@@ -65,12 +65,17 @@ func _draw() -> void:
 		draw_texture_rect_region(FONDO, r, Rect2(40 if presionado else 0, 0, 40, 40))
 	else:
 		var fondo := Interfaz.FONDO
-		fondo.a = 0.9
+		fondo.a = 0.92
 		if presionado or elegido:
-			fondo = Color("6b4f34")
-		draw_rect(r, Interfaz.OSCURO)
-		draw_rect(r.grow(-1), Interfaz.AMARILLO if elegido else Color("4a4a5a"))
+			fondo = Color("5c3826")
+		var borde := Interfaz.AMARILLO if elegido else Interfaz.BORDE
+		# Esquinas redondas de un pixel, marco de madera y bisel: brillo arriba, sombra abajo.
+		draw_rect(r.grow_individual(-1, 0, -1, 0), Interfaz.OSCURO)
+		draw_rect(r.grow_individual(0, -1, 0, -1), Interfaz.OSCURO)
+		draw_rect(r.grow(-1), borde)
 		draw_rect(r.grow(-2), fondo)
+		draw_rect(Rect2(2, 2, size.x - 4, 1), Color(0, 0, 0, 0.35) if presionado else Color(borde.lightened(0.4), 0.45))
+		draw_rect(Rect2(2, size.y - 3, size.x - 4, 1), Color(0, 0, 0, 0.35))
 	var tinte := Color(1, 1, 1, 0.35) if apagado else Color.WHITE
 	if icono:
 		var t := icono.get_size() * escala_icono
@@ -80,8 +85,7 @@ func _draw() -> void:
 		draw_texture_rect(icono, Rect2(p, t), false, tinte)
 	if barra >= 0.0:
 		var bajo := barra < 0.25
-		draw_rect(Rect2(4, size.y - 6, size.x - 8, 3), Interfaz.OSCURO)
-		draw_rect(Rect2(4, size.y - 6, ceilf((size.x - 8) * barra), 3), Interfaz.ROJO if bajo else Color("8fc878"))
+		Interfaz.barra(self, Rect2(5, size.y - 6, size.x - 10, 3), barra, Interfaz.ROJO if bajo else Color("8fc878"))
 	var fuente := get_theme_default_font()
 	if texto != "":
 		draw_string(fuente, Vector2(0, floorf(size.y / 2.0) + 3), texto, HORIZONTAL_ALIGNMENT_CENTER, size.x, 8, Color(Interfaz.CLARO, tinte.a))

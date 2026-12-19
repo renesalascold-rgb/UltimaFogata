@@ -257,8 +257,8 @@ func recibir_posicion(pos: Vector2, dir: Vector2, mueve: bool) -> void:
 
 ## El anfitrión coloca al jugador donde él mismo dice estar al hacer una acción.
 func fijar_posicion(pos: Vector2) -> void:
-	_red_pos = pos
-	position = pos
+	_red_pos = pos.clamp(Vector2.ZERO, Vector2(mundo.tamano * Mundo.T))
+	position = _red_pos
 
 
 # --- Solo en el anfitrión ------------------------------------------------------------
@@ -383,16 +383,18 @@ func elegir_arma(i: int) -> void:
 
 
 func gastar_arma() -> void:
-	if activa == 0 or (aguas.has("tepache") and randf() < 0.4):
+	if activa == 0:
 		return
 	var a := armas[activa - 1]
-	# El desgaste con decimales es una probabilidad: 1.25 gasta doble una de cada cuatro veces.
-	var d := mundo.dificultad.desgaste
-	a.usos -= int(d) + (1 if randf() < d - int(d) else 0)
-	if a.usos <= 0:
-		Canal.efecto("quiebre", position, "¡Se rompió!", Color("f08a2a"))
-		armas.remove_at(activa - 1)
-		activa = armas.size() # La otra arma, o el bate
+	# El tepache perdona el desgaste, pero la carga de la espada ya cambió: hay que avisarla igual.
+	if not (aguas.has("tepache") and randf() < 0.4):
+		# El desgaste con decimales es una probabilidad: 1.25 gasta doble una de cada cuatro veces.
+		var d := mundo.dificultad.desgaste
+		a.usos -= int(d) + (1 if randf() < d - int(d) else 0)
+		if a.usos <= 0:
+			Canal.efecto("quiebre", position, "¡Se rompió!", Color("f08a2a"))
+			armas.remove_at(activa - 1)
+			activa = armas.size() # La otra arma, o el bate
 	avisar_equipo()
 
 
@@ -463,6 +465,11 @@ func golpear() -> void:
 			_pausa_nada = 1.5
 			mundo.texto_flotante(position, "Nada a la vista", Interfaz.CLARO)
 		return
+	if z == null and vehiculo == null:
+		# Sin zombies cerca, se voltea al árbol o auto más cercano para sacarle algo.
+		var r := mundo.recurso_al_alcance(position)
+		if r:
+			_dir = position.direction_to(r.position)
 	var hacia := position.direction_to(z.position) if z else _dir
 	mostrar_golpe(hacia)
 	Canal.pedir("golpe", [hacia])

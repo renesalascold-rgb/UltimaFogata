@@ -67,7 +67,7 @@ func entra(id: int, ficha: Dictionary) -> void:
 @rpc("authority", "reliable")
 func _entra(id: int, ficha: Dictionary) -> void:
 	if mundo and mundo.sincronizado:
-		mundo.crear_jugador(id, ficha)
+		mundo.crear_jugador(id, ficha).imponer_equipo(ficha.get("equipo", {}))
 		mundo.hud.aviso("Llegó %s" % ficha.nombre)
 
 

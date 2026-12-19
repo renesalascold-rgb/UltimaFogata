@@ -272,7 +272,6 @@ func _process(delta: float) -> void:
 	var j := mundo.jugador
 	j.mover = _joystick.valor
 	_barras.queue_redraw()
-	_reloj.queue_redraw()
 	_companeros.queue_redraw()
 	if _mini.visible and Engine.get_process_frames() % 4 == 0:
 		_mini.queue_redraw()
@@ -281,6 +280,7 @@ func _process(delta: float) -> void:
 	if _pausa_revision > 0.0:
 		return
 	_pausa_revision = 0.1
+	_reloj.queue_redraw() # Cuenta zombies y dibuja letras: con 10 veces por segundo sobra
 	var o := mundo.objetivo()
 	var nombres := { "subir": "volante", "bajar": "bajar", "levantar": "vida", "abrir": "mano", "tomar": "mano", "comprar": "mano", "adoptar": "mano", "recolectar": "mano", "reparar": "reparar", "banco": "martillo" }
 	var nombre: String = "mano" if o.is_empty() else nombres[o[0]]
@@ -441,7 +441,7 @@ func _actualizar_inventario() -> void:
 		else:
 			_slots[i].poner(_iconos[p.id], "", Interfaz.CLARO, not mundo.tiene(p.costo))
 			_slots[i].pie = " " # Deja lugar para el costo
-	if not _barra.draw.is_connected(_dibujar_costos):
+	if not _barra.has_node("Costos"):
 		# Se dibuja encima de los botones.
 		var capa := Control.new()
 		capa.name = "Costos"
@@ -480,10 +480,8 @@ func _dibujar_barras() -> void:
 		var y := i * 13
 		var p: float = datos[i][1]
 		_barras.draw_texture(_icono_fijo(datos[i][0]), Vector2(0, y))
-		_barras.draw_rect(Rect2(14, y + 3, 52, 7), Interfaz.OSCURO)
-		_barras.draw_rect(Rect2(15, y + 4, 50, 5), Interfaz.FONDO)
 		var parpadea := p < 0.25 and fmod(Time.get_ticks_msec() / 250.0, 2.0) < 1.0
-		_barras.draw_rect(Rect2(15, y + 4, ceilf(50 * p), 5), Color.WHITE if parpadea else datos[i][2])
+		Interfaz.barra(_barras, Rect2(15, y + 4, 50, 5), p, Color.WHITE if parpadea else datos[i][2])
 	for i in j.aguas.size():
 		_barras.draw_texture(mundo.aguas[j.aguas[i]].textura, Vector2(i * 13, 69))
 	if j.vehiculo:
@@ -503,8 +501,7 @@ func _dibujar_tablero(v: Vehiculo) -> void:
 		if x[1] <= 0.0:
 			continue
 		var p: float = clampf(x[0] / x[1], 0.0, 1.0)
-		_barras.draw_rect(Rect2(14, y, 52, 5), Interfaz.OSCURO)
-		_barras.draw_rect(Rect2(15, y + 1, ceilf(50.0 * p), 3), Interfaz.ROJO if p < 0.2 else x[2])
+		Interfaz.barra(_barras, Rect2(15, y + 1, 50, 3), p, Interfaz.ROJO if p < 0.2 else x[2])
 		y += 6
 
 
@@ -579,16 +576,14 @@ func _dibujar_reloj() -> void:
 	var f := _aviso.get_theme_font("font")
 	_reloj.draw_string_outline(f, Vector2(-20, 7), nombre, HORIZONTAL_ALIGNMENT_CENTER, 120, 8, 2, Interfaz.OSCURO)
 	_reloj.draw_string(f, Vector2(-20, 7), nombre, HORIZONTAL_ALIGNMENT_CENTER, 120, 8, Interfaz.CLARO)
-	_reloj.draw_rect(Rect2(8, 12, 64, 5), Interfaz.OSCURO)
 	var color := Color("7d93c8") if noche else (Interfaz.NARANJA if c.fase == Ciclo.Fase.ATARDECER else Interfaz.AMARILLO)
-	_reloj.draw_rect(Rect2(9, 13, ceilf(62 * (1.0 - c.avance())), 3), color)
+	Interfaz.barra(_reloj, Rect2(9, 13, 62, 3), 1.0 - c.avance(), color)
 	_reloj.draw_texture(_icono_fijo("luna" if noche else "sol"), Vector2(-6, 8))
 	# Vida de los titanes.
 	var y := 21.0
 	for z in mundo.zombies:
 		if z.datos and z.datos.jefe and z.estado in [Zombie.Estado.PERSEGUIR, Zombie.Estado.VAGAR]:
-			_reloj.draw_rect(Rect2(-10, y, 100, 6), Interfaz.OSCURO)
-			_reloj.draw_rect(Rect2(-9, y + 1, ceilf(98.0 * z.fraccion), 4), z.datos.color.lerp(Interfaz.ROJO, 0.6))
+			Interfaz.barra(_reloj, Rect2(-9, y + 1, 98, 4), z.fraccion, z.datos.color.lerp(Interfaz.ROJO, 0.6))
 			_reloj.draw_string_outline(f, Vector2(-20, y + 14), z.datos.nombre, HORIZONTAL_ALIGNMENT_CENTER, 120, 8, 2, Interfaz.OSCURO)
 			_reloj.draw_string(f, Vector2(-20, y + 14), z.datos.nombre, HORIZONTAL_ALIGNMENT_CENTER, 120, 8, Interfaz.CLARO)
 			y += 17.0
@@ -698,7 +693,7 @@ func _revisar_pista() -> void:
 			_pista.text = "Mueve el pulgar izquierdo para caminar"
 			if j.velocity.length() > 10.0: _paso_pista = 1
 		1:
-			_pista.text = "Deja presionada la mano junto a un árbol (%d/15)" % mundo.inventario.madera
+			_pista.text = "Golpea un árbol o usa la mano junto a él (%d/15)" % mundo.inventario.madera
 			if mundo.inventario.madera >= 15: _paso_pista = 2
 		2:
 			_pista.text = "Toca el martillo y pon una fogata"
@@ -741,7 +736,7 @@ func _abrir(titulo: String, lineas: Array, botones: Array, color := Interfaz.CLA
 	var filas := ceili(float(botones.size()) / maxi(columnas, 1))
 	var alto := 34 + lineas.size() * 11 + 2 + filas * 28
 	var panel := Panel.new()
-	panel.add_theme_stylebox_override("panel", Interfaz.caja(Interfaz.FONDO, Color("6f7482")))
+	panel.add_theme_stylebox_override("panel", Interfaz.caja(Interfaz.FONDO, Interfaz.BORDE))
 	panel.size = Vector2(220, alto)
 	panel.position = ((v - panel.size) / 2.0).floor()
 	_ventana.add_child(panel)

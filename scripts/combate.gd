@@ -84,6 +84,11 @@ func _golpe(j: Jugador, arma: DatosArma, dir: Vector2) -> bool:
 		j.curar(2.0 * tocados.size())
 	if not tocados.is_empty() and j.cargar_especial():
 		_especial(j, arma, dir)
+	if tocados.is_empty() and j.vehiculo == null:
+		# Sin zombies enfrente, el golpe saca madera o chatarra. No gasta el arma.
+		var r := mundo.recurso_al_alcance(j.position, dir)
+		if r:
+			mundo.sacar(r)
 	return not tocados.is_empty()
 
 
@@ -317,10 +322,11 @@ func pisoton(z: Zombie) -> void:
 ## Un Gordo revienta: lastima a todos, también a los demás zombies.
 func reventar(z: Zombie) -> void:
 	_caer_encima(z.position, z.datos)
+	var antes := mundo.autor # Puede reventar a media tanda de golpes: el resto sigue siendo de quien pegaba
 	mundo.autor = z.autor if is_instance_valid(z.autor) else null
 	for otro in _cerca(z.position, z.datos.especial_radio):
 		otro.recibir_dano(mundo.ciclo.vida_de(z.datos.especial_dano * 2), z.position.direction_to(otro.position) * 200.0)
-	mundo.autor = null
+	mundo.autor = antes
 	Canal.efecto("revienta", z.position, "¡Plop!", z.datos.color)
 
 

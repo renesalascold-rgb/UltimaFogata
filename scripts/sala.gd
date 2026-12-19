@@ -78,7 +78,7 @@ func _campo(valor: String, ayuda: String, pos: Vector2, ancho: float, largo: int
 	c.add_theme_font_size_override("font_size", 8)
 	c.add_theme_color_override("font_color", Interfaz.CLARO)
 	for estilo in ["normal", "focus"]:
-		var caja := Interfaz.caja(Color("2e2a38"), Interfaz.AMARILLO if estilo == "focus" else Color("6f7482"))
+		var caja := Interfaz.caja(Interfaz.FONDO, Interfaz.AMARILLO if estilo == "focus" else Interfaz.BORDE)
 		caja.set_content_margin_all(4)
 		c.add_theme_stylebox_override(estilo, caja)
 	_contenido.add_child(c)
@@ -222,7 +222,7 @@ func _ver_sala() -> void:
 	for i in Red.MAXIMO:
 		var caja := Panel.new()
 		caja.mouse_filter = MOUSE_FILTER_IGNORE
-		caja.add_theme_stylebox_override("panel", Interfaz.caja(Interfaz.FONDO, Color("6f7482") if i < ids.size() else Color("3b3747")))
+		caja.add_theme_stylebox_override("panel", Interfaz.caja(Interfaz.FONDO, Interfaz.BORDE if i < ids.size() else Color("3b2e36")))
 		_contenido.add_child(caja)
 		caja.position = Vector2(x + i * 76, 42)
 		caja.size = Vector2(72, 70)
