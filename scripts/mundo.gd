@@ -10,6 +10,7 @@ const ESCENA_ZOMBIE := preload("res://escenas/zombie.tscn")
 const ESCENA_ESTRUCTURA := preload("res://escenas/estructura.tscn")
 const ESCENA_RECURSO := preload("res://escenas/punto_recurso.tscn")
 const ALCANCE_CONSTRUIR := 5.5 ## Casillas
+const ALCANCE_GOLPE := 26.0 ## Hasta dónde llega un golpe a un árbol o un auto
 const RUTAS_POR_CUADRO := 4
 const FOTOS_POR_SEGUNDO := 15.0
 const TROZO := 12 ## Casillas por lado de cada trozo del mapa que se muestra u oculta
@@ -130,6 +131,7 @@ func _ready() -> void:
 	Red.conexion_perdida.connect(_al_perder_conexion)
 	ciclo.fase_cambiada.connect(_al_cambiar_fase)
 	_crear_mapa()
+	_poner_vineta()
 	for i in ciclo.tope_zombies + 10:
 		var z: Zombie = ESCENA_ZOMBIE.instantiate()
 		z.mundo = self
@@ -169,6 +171,22 @@ func _ready() -> void:
 
 
 ## Cliente: el anfitrión se fue. Todo queda quieto detrás del aviso.
+## Orillas de la pantalla en penumbra: centra la mirada y le da ambiente. Queda debajo del HUD.
+func _poner_vineta() -> void:
+	var capa := CanvasLayer.new()
+	capa.layer = hud.layer
+	var v := TextureRect.new()
+	v.texture = preload("res://arte/vineta.png")
+	v.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	v.stretch_mode = TextureRect.STRETCH_SCALE
+	v.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	v.set_anchors_preset(Control.PRESET_FULL_RECT)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	capa.add_child(v)
+	add_child(capa)
+	move_child(capa, hud.get_index()) # Mismo nivel que el HUD, pero antes: se dibuja debajo
+
+
 func _al_perder_conexion() -> void:
 	hud.mostrar_desconexion()
 
@@ -545,7 +563,7 @@ func motivo_no_construir(pieza: DatosPieza, c: Vector2i, quien: Jugador = jugado
 		return "Primero haz un banco"
 	if not tiene(pieza.costo):
 		return "Te faltan materiales"
-	if not Rect2i(Vector2i.ZERO, tamano).has_point(c) or _es_pared(c) or recursos.has(c) or estructuras.has(c) or hallazgos.en(c):
+	if not Rect2i(Vector2i.ZERO, tamano).has_point(c) or _es_pared(c) or recursos.has(c) or (estructuras.has(c) and not refuerza(pieza, c)) or hallazgos.en(c):
 		return "Casilla ocupada"
 	if centro(c).distance_to(quien.position) > ALCANCE_CONSTRUIR * T:
 		return "Muy lejos"
@@ -561,6 +579,12 @@ func motivo_no_construir(pieza: DatosPieza, c: Vector2i, quien: Jugador = jugado
 			if z.vivo() and a_celda(z.position) == c:
 				return "Hay un zombie ahí"
 	return ""
+
+
+## La lámina se pone encima de un muro de madera: lo cambia por uno más fuerte.
+func refuerza(pieza: DatosPieza, c: Vector2i) -> bool:
+	var e: Estructura = estructuras.get(c)
+	return e != null and pieza.reforzar != "" and e.datos.id == pieza.reforzar
 
 
 func construir(pieza: DatosPieza, c: Vector2i) -> bool:
@@ -814,17 +838,39 @@ func _interactuar(j: Jugador) -> void:
 		"abrir", "tomar", "comprar", "adoptar":
 			hallazgos.usar(j, o[1])
 		"recolectar":
-			var r: PuntoRecurso = o[1]
-			if recibir(r.datos.recurso, 1) == 0:
-				return
-			r.recolectar(ciclo.numero + dificultad.dias_reaparicion)
-			Canal.recurso(r.celda, r.queda)
-			Canal.efecto("madera" if r.datos.recurso == "madera" else "recolectar", r.position, "+1 " + r.datos.recurso)
+			sacar(o[1])
 		"reparar":
 			var e: Estructura = o[1]
 			pagar({ e.datos.material: 1 })
 			e.reparar()
 			Canal.efecto("construir", e.position)
+
+
+## Anfitrión: saca una unidad de un árbol, auto o mueble (con la mano o a golpes).
+func sacar(r: PuntoRecurso) -> void:
+	if recibir(r.datos.recurso, 1) == 0:
+		Canal.efecto("", r.position, "Mochila llena", Color("f08a2a"))
+		return
+	r.recolectar(ciclo.numero + dificultad.dias_reaparicion)
+	Canal.recurso(r.celda, r.queda)
+	Canal.efecto("madera" if r.datos.recurso == "madera" else "recolectar", r.position, "+1 " + r.datos.recurso)
+
+
+## El recurso que alcanza un golpe: cerca y, si se da `dir`, más o menos hacia allá.
+func recurso_al_alcance(p: Vector2, dir := Vector2.ZERO) -> PuntoRecurso:
+	var mejor: PuntoRecurso = null
+	var dist := ALCANCE_GOLPE
+	var base := a_celda(p)
+	for dy in range(-2, 3):
+		for dx in range(-2, 3):
+			var r: PuntoRecurso = recursos.get(base + Vector2i(dx, dy))
+			if r == null or r.queda <= 0:
+				continue
+			var d := r.position.distance_to(p)
+			if d < dist and (dir == Vector2.ZERO or absf(dir.angle_to(p.direction_to(r.position))) < 1.2):
+				dist = d
+				mejor = r
+	return mejor
 
 
 # --- Zombies ----------------------------------------------------------------
@@ -1444,6 +1490,29 @@ func ver_efecto(sonido: String, pos: Vector2, texto: String, color: Color) -> vo
 		Sonido.tocar(sonido)
 	if texto != "":
 		texto_flotante(pos, texto, color)
+	if sonido == "madera" or sonido == "recolectar":
+		astillas(pos, Color("a87a50") if sonido == "madera" else Color("9aa8b4"))
+
+
+## Pedacitos que saltan al sacar madera o chatarra.
+func astillas(p: Vector2, color: Color) -> void:
+	if efectos.get_child_count() > 140:
+		return
+	for i in 5:
+		var g := ColorRect.new()
+		g.color = color.darkened(0.35) if i % 2 else color
+		g.size = Vector2.ONE * (2 if i == 0 else 1)
+		g.position = p + Vector2(randf_range(-3, 3), -7)
+		g.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		efectos.add_child(g)
+		var fin := g.position + Vector2(randf_range(-11, 11), randf_range(5, 9))
+		var t := g.create_tween()
+		t.tween_property(g, "position:x", fin.x, 0.32)
+		t.parallel().tween_property(g, "position:y", fin.y - 9.0, 0.13).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+		t.parallel().tween_property(g, "position:y", fin.y, 0.19).set_delay(0.13).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+		t.tween_interval(0.5)
+		t.tween_property(g, "modulate:a", 0.0, 0.3)
+		t.tween_callback(g.queue_free)
 
 
 func ver_golpe(j: Jugador, dir: Vector2, acerto: bool) -> void:

@@ -1,0 +1,17 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/datos/datos_pieza.gd" id="1"]
+[ext_resource type="Texture2D" path="res://arte/muro_lamina.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+textura = ExtResource("2")
+id = "muro_lamina"
+nombre = "Muro de lámina"
+orden = 2
+costo = {"chatarra": 3}
+vida = 150
+material = "chatarra"
+bloquea = true
+pide_banco = true
+reforzar = "muro"

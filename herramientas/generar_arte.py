@@ -2,12 +2,12 @@
 """Genera los sprites provisionales (el mapa sale de generar_mapa.py). Uso: python3 herramientas/generar_arte.py
 Al reemplazar un PNG por arte propio, conserva su tamaño y acomodo."""
 from PIL import Image, ImageDraw
-import random, os
+import random, os, colorsys
 R = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 A = os.path.join(R, 'arte')
 P = dict(negro='#1a1720', sombra='#2e2a38', gris1='#4a4a5a', gris2='#6f7482', gris3='#9aa0a8', blanco='#dcdcd0',
- pasto1='#4d6b3c', pasto2='#5a7a45', pasto3='#3f5a35', hoja1='#2f4a30', hoja2='#3f6339', hoja3='#587f47',
- tierra1='#7a6348', tierra2='#8d7556', asf1='#4b4b52', asf2='#56565d', linea='#b9a760',
+ pasto1='#4a6a3e', pasto2='#587a48', pasto3='#3b5838', hoja1='#2a4634', hoja2='#3c6339', hoja3='#64904c',
+ tierra1='#7a6348', tierra2='#8d7556', asf1='#47465a', asf2='#535268', linea='#b9a760',
  mad0='#3d2a22', mad1='#5f4030', mad2='#83583c', mad3='#a87a50', piso1='#8a6a4c', piso2='#7b5d43',
  muro1='#8c7f74', muro2='#a5988a', muro3='#5e554f', techo='#3b3540',
  piel='#d9a27a', piel2='#b87d5c', pelo='#3a2620', camisa='#3f6f8f', camisa2='#2f5570', pant='#3b3f5a', bota='#2a2230',
@@ -23,7 +23,28 @@ def rect(im,x,y,w,h,col):
             if 0<=i<im.width and 0<=j<im.height: im.putpixel((i,j),c(col))
 def px(im,col,*pts):
     for x,y in pts: rect(im,x,y,1,1,col)
-def contorno(im,col='negro'):
+def _hacia(h,meta,k):
+    d=((meta-h+0.5)%1.0)-0.5; return (h+d*min(k,1.0))%1.0
+def _oscuro(p):
+    # Contorno del color de lo que rodea, muy oscuro y frío: se ve más fino que el negro puro.
+    h,s,v=colorsys.rgb_to_hsv(p[0]/255,p[1]/255,p[2]/255)
+    r,g,b=colorsys.hsv_to_rgb(_hacia(h,0.74,0.4),min(1.0,s*0.8+0.3),max(0.09,v*0.3))
+    return (round(r*255),round(g*255),round(b*255),255)
+def _tono(p,dv,meta,k):
+    h,s,v=colorsys.rgb_to_hsv(p[0]/255,p[1]/255,p[2]/255)
+    r,g,b=colorsys.hsv_to_rgb(_hacia(h,meta,k),s,min(1.0,max(0.0,v+dv))); return (round(r*255),round(g*255),round(b*255),p[3])
+def volumen(im):
+    # Luz desde arriba: la orilla de arriba se aclara (cálida) y la de abajo se oscurece (fría).
+    s=im.copy(); a=s.getchannel('A')
+    for y in range(im.height):
+        for x in range(im.width):
+            if not a.getpixel((x,y)): continue
+            arriba=y==0 or not a.getpixel((x,y-1)); abajo=y==im.height-1 or not a.getpixel((x,y+1))
+            if arriba and not abajo: im.putpixel((x,y),_tono(s.getpixel((x,y)),0.16,0.12,0.25))
+            elif abajo and not arriba: im.putpixel((x,y),_tono(s.getpixel((x,y)),-0.14,0.74,0.25))
+    return im
+def contorno(im,col=None):
+    if not col: volumen(im)
     s=im.copy()
     for y in range(im.height):
         for x in range(im.width):
@@ -31,9 +52,39 @@ def contorno(im,col='negro'):
                 for dx,dy in((1,0),(-1,0),(0,1),(0,-1)):
                     u,v=x+dx,y+dy
                     if 0<=u<im.width and 0<=v<im.height and s.getpixel((u,v))[3]:
-                        im.putpixel((x,y),c(col)); break
+                        im.putpixel((x,y),c(col) if col else _oscuro(s.getpixel((u,v)))); break
     return im
-def guardar(im,n): im.save(os.path.join(A,n))
+def sombra(im):
+    # Sombra en el piso, debajo de lo que toca el suelo. Va horneada en el dibujo: no cuesta nada en el juego.
+    a=im.getchannel('A'); bb=a.getbbox()
+    if not bb: return im
+    pie=bb[3]-1
+    xs=[x for x in range(im.width) for y in range(max(0,pie-2),pie+1) if a.getpixel((x,y))]
+    rx=max(3.0,(max(xs)-min(xs))/2+1.5); ry=max(1.5,min(rx*0.3,3.0)); cx=(max(xs)+min(xs))/2+0.5; cy=min(pie+0.5,im.height-ry-0.5)
+    s=lienzo(im.width,im.height); ImageDraw.Draw(s).ellipse((cx-rx,cy-ry,cx+rx,cy+ry),fill=(20,10,30,90))
+    s.alpha_composite(im); return s
+_GRADO={}
+def _grado(r,g,b):
+    # Sombras hacia el morado frío, luces hacia el ámbar de la fogata, algo más de color y contraste.
+    h,s,v=colorsys.rgb_to_hsv(r/255,g/255,b/255)
+    if s<0.08: h,s=(0.72,max(s,0.07)) if v<0.55 else (0.11,max(s,0.04))
+    else:
+        if v<0.5: h=_hacia(h,0.72,(0.5-v)*0.5)
+        elif v>0.6: h=_hacia(h,0.11,(v-0.6)*0.45)
+        s=min(1.0,s*1.2+0.02)
+    v=min(1.0,max(0.0,(v-0.5)*1.18+0.52))
+    r,g,b=colorsys.hsv_to_rgb(h,s,v); return (round(r*255),round(g*255),round(b*255))
+def guardar(im,n):
+    if n!='luz.png':  # La luz es una máscara en grises: no se pinta
+        p=im.load()
+        for y in range(im.height):
+            for x in range(im.width):
+                r,g,b,a=p[x,y]
+                if a:
+                    k=(r,g,b)
+                    if k not in _GRADO: _GRADO[k]=_grado(r,g,b)
+                    p[x,y]=_GRADO[k]+(a,)
+    im.save(os.path.join(A,n))
 
 # ---------- personajes: 11 columnas (caminar 4, atacar 3, morir 4) x 3 filas (abajo, arriba, derecha)
 def persona(d,pose,i,T,zombie=False,extra=None):
@@ -96,8 +147,8 @@ def muerto(im,i,T):
 def hoja(nombre,T,z=False,extra=None):
     H=lienzo(16*11,48)
     for d in range(3):
-        for i in range(4): H.paste(persona(d,'cam',i,T,z,extra),(16*i,16*d))
-        for i in range(3): H.paste(persona(d,'at',i,T,z,extra),(16*(4+i),16*d))
+        for i in range(4): H.paste(sombra(persona(d,'cam',i,T,z,extra)),(16*i,16*d))
+        for i in range(3): H.paste(sombra(persona(d,'at',i,T,z,extra)),(16*(4+i),16*d))
         base=persona(d,'cam',0,T,z,extra)
         for i in range(4): H.paste(muerto(base,i,T),(16*(7+i),16*d))
     guardar(H,nombre)
@@ -130,8 +181,8 @@ hoja('antimotines.png',dict(piel='z1',piel2='z2',pelo='cas1',ropa='cas1',ropa2='
 def hoja_de(nombre,n,f,caidas=True):
     H=lienzo(n*11,n*3)
     for d in range(3):
-        for i in range(4): H.paste(f(d,'cam',i),(n*i,n*d))
-        for i in range(3): H.paste(f(d,'at',i),(n*(4+i),n*d))
+        for i in range(4): H.paste(sombra(f(d,'cam',i)),(n*i,n*d))
+        for i in range(3): H.paste(sombra(f(d,'at',i)),(n*(4+i),n*d))
         base=f(d,'cam',0)
         for i in range(4):
             o=lienzo(n,n)
@@ -328,7 +379,7 @@ for n,e in enumerate(TECHOS):
 guardar(Z,'techos.png')
 
 # ---------- adornos con volumen
-def adorno(n,w,h,f): i=lienzo(w,h); f(i); contorno(i); guardar(i,'adorno_'+n+'.png')
+def adorno(n,w,h,f): i=lienzo(w,h); f(i); contorno(i); guardar(sombra(i),'adorno_'+n+'.png')
 adorno('farola',16,32,lambda i:(rect(i,7,8,2,22,'gris1'),rect(i,5,29,6,2,'gris1'),rect(i,4,3,8,5,'gris2'),rect(i,5,5,6,3,'fuego1'),rect(i,6,2,4,1,'gris1')))
 adorno('banca',16,16,lambda i:(rect(i,1,5,14,3,'mad3'),rect(i,1,9,14,3,'mad2'),rect(i,2,12,2,3,'gris1'),rect(i,12,12,2,3,'gris1')))
 adorno('maceta',16,16,lambda i:(rect(i,4,10,8,5,'tej1'),rect(i,3,9,10,2,'tej2'),rect(i,4,3,8,6,'hoja2'),px(i,'sangre',(5,4),(9,5),(7,7)),px(i,'hoja3',(6,3),(10,4))))
@@ -345,7 +396,7 @@ adorno('roca',16,16,lambda i:(rect(i,3,7,10,7,'pie1'),rect(i,5,5,6,3,'pie1'),rec
 def par(nombre,w,h,lleno,vacio):
     H=lienzo(w*2,h)
     for k,f in enumerate((lleno,vacio)):
-        i=lienzo(w,h); f(i); contorno(i); H.paste(i,(w*k,0))
+        i=lienzo(w,h); f(i); contorno(i); H.paste(sombra(i),(w*k,0))
     guardar(H,nombre)
 def arbol(i):
     rect(i,10,23,4,8,'mad1'); rect(i,12,23,1,7,'mad2')
@@ -460,6 +511,15 @@ def muro(i):
     for x in (0,4,8,12): rect(i,x,2,4,14,'mad2'); rect(i,x,2,1,14,'mad1'); rect(i,x+2,3,1,12,'mad3'); rect(i,x+1,1,2,1,'mad3')
     rect(i,0,5,16,2,'mad1'); rect(i,0,11,16,2,'mad1'); px(i,'metal2',(2,5),(6,11),(10,5),(14,11))
 im=lienzo(16,16); muro(im); guardar(im,'muro.png')
+def muro_lamina(i):
+    # Lámina acanalada con dos travesaños remachados y algo de óxido.
+    rect(i,0,1,16,15,'lam2')
+    for x in range(0,16,4): rect(i,x,1,1,15,'lam3'); rect(i,x+2,1,1,15,'lam1')
+    rect(i,0,1,16,1,'metal2'); rect(i,0,15,16,1,'lam3')
+    for y in (4,11): rect(i,0,y,16,2,'metal1'); rect(i,0,y,16,1,'metal2'); px(i,'negro',(2,y+1),(8,y+1),(14,y+1))
+    px(i,'oxido',(5,7),(5,8),(6,9),(11,13),(12,13),(12,14),(1,13),(14,7))
+P['oxido']='#9a5a34'
+im=lienzo(16,16); muro_lamina(im); guardar(im,'muro_lamina.png')
 im=lienzo(16,16); rect(im,0,0,16,16,'mad0'); rect(im,2,1,12,15,'mad3'); 
 for x in (5,8,11): rect(im,x,1,1,15,'mad2')
 rect(im,2,4,12,2,'metal1'); rect(im,2,11,12,2,'metal1'); rect(im,11,8,2,2,'fuego1'); guardar(im,'puerta.png')
@@ -528,14 +588,31 @@ guardar(I,'iconos.png')
 # ---------- botones redondos (normal, presionado) y luz por escalones
 H=lienzo(80,40)
 for k in range(2):
-    d=ImageDraw.Draw(H); x=40*k; d.ellipse((x,0,x+39,39),fill=(26,23,32,190)); d.ellipse((x+2,2,x+37,37),fill=(74,74,90,170) if k==0 else (176,130,70,210)); d.arc((x+4,4,x+35,35),190,300,fill=(220,220,208,110))
+    # Piedra oscura con aro de brasa; presionado se enciende como carbón.
+    d=ImageDraw.Draw(H); x=40*k
+    d.ellipse((x,1,x+39,39),fill=(14,9,18,150))  # sombra abajo
+    d.ellipse((x,0,x+39,38),fill=(22,15,26,215))
+    d.ellipse((x+2,2,x+37,36),fill=(150,98,62,230) if k==0 else (255,196,104,240))
+    for j,col in enumerate(((52,40,58,215),(62,48,68,215),(72,56,78,210)) if k==0 else ((196,104,46,235),(220,128,56,235),(236,150,70,235))):
+        d.ellipse((x+3+j,3+j,x+36-j,35-j),fill=col)
+    d.arc((x+6,5,x+33,32),200,290,fill=(255,226,180,120) if k==0 else (255,240,200,170),width=2)
 guardar(H,'boton.png')
-im=lienzo(64,64); d=ImageDraw.Draw(im); d.ellipse((0,0,63,63),fill=(26,23,32,110)); d.ellipse((3,3,60,60),fill=(74,74,90,80)); guardar(im,'joystick_base.png')
-im=lienzo(26,26); d=ImageDraw.Draw(im); d.ellipse((0,0,25,25),fill=(26,23,32,200)); d.ellipse((2,2,23,23),fill=(154,160,168,200)); guardar(im,'joystick_perilla.png')
+im=lienzo(64,64); d=ImageDraw.Draw(im); d.ellipse((0,0,63,63),fill=(20,14,24,105)); d.ellipse((1,1,62,62),outline=(150,98,62,120),width=2); d.ellipse((10,10,53,53),outline=(150,98,62,60),width=1)
+for a in range(0,360,45):
+    import math; px_=32+math.cos(math.radians(a))*27; py_=32+math.sin(math.radians(a))*27; d.rectangle((px_-1,py_-1,px_,py_),fill=(255,206,120,110))
+guardar(im,'joystick_base.png')
+im=lienzo(26,26); d=ImageDraw.Draw(im); d.ellipse((0,1,25,25),fill=(14,9,18,170)); d.ellipse((0,0,25,24),fill=(22,15,26,220)); d.ellipse((2,2,23,22),fill=(214,196,170,230)); d.ellipse((4,4,21,20),fill=(236,224,200,235)); d.arc((5,4,19,17),200,290,fill=(255,255,255,200),width=2); guardar(im,'joystick_perilla.png')
 L=Image.new('RGBA',(128,128),(0,0,0,0)); d=ImageDraw.Draw(L)
 for k in range(8):
     r=63-k*7; v=int(255*((k+1)/8)**1.3); d.ellipse((64-r,64-r,63+r,63+r),fill=(v,v,v,255))
 guardar(L,'luz.png')
+# Viñeta: orillas en penumbra morada, centro libre. Godot la estira a toda la pantalla.
+V=lienzo(160,90)
+for y in range(90):
+    for x in range(160):
+        dx=(x-79.5)/80; dy=(y-44.5)/45; k=max(0.0,(dx*dx*0.8+dy*dy)**0.5-0.62)/0.55
+        V.putpixel((x,y),(16,8,26,int(min(1.0,k)**1.6*150)))
+guardar(V,'vineta.png')
 # ---------- armas: 22x11, apuntan a la derecha, el mango va a la izquierda
 P.update(acero1='#8f99a6',acero2='#c6ced6',acero3='#555d69',fue1='#ffd75a',fue2='#f07a24',fue3='#b8321c',hie1='#dff6ff',hie2='#8fd0ee',hie3='#4a86b8',tru1='#fff7a8',tru2='#b9a0ff',tru3='#6a4fc0',san1='#ff6a78',san2='#c01f36',san3='#6e1024',
  cer1='#e6e4ee',cer2='#b3b0c4',cer3='#6d6a86',vio1='#d6a6ff',vio2='#9a55e8',cia1='#a8fff2',cia2='#3fd0c4',neg2='#2c2838',ros1='#ff9ad8')
@@ -717,7 +794,7 @@ adorno('vagoneta',16,16,lambda i:(rect(i,1,4,14,7,'gris2'),rect(i,2,10,12,2,'gri
 def vehiculo(n,w,h,f):
     hoja=lienzo(w*2,h*3)
     for k in range(2):
-        for v in range(3): i=lienzo(w,h); f(i,v,k); contorno(i); hoja.paste(i,(k*w,v*h))
+        for v in range(3): i=lienzo(w,h); f(i,v,k); contorno(i); hoja.paste(sombra(i),(k*w,v*h))
     guardar(hoja,'vehiculo_'+n+'.png')
 def v_patineta(i,v,k):
     if v==2: rect(i,2,6,16,2,'fuego2'); px(i,'fuego2',(1,5),(18,5)); rect(i,4,6,3,1,'fuego1'); [rect(i,x,8,3,2,'blanco') or px(i,'gris2',(x+k,8)) for x in (3,14)]

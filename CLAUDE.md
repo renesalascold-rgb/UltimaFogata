@@ -45,6 +45,8 @@ Para ahorrar: leer solo los archivos de la tarea, no todo el proyecto. No abrir 
 - Nombres y diseños propios: nada que copie marcas, armas o perks de otros juegos.
 - Dificultad: `Mundo.dificultad` (`datos/dificultades/*.tres`), con multiplicadores; el balance base es Media. Cada una tiene su récord.
 - El almacén (`Mundo.inventario`) y las mejoras son de todo el grupo.
+- Un golpe sin zombies enfrente saca recursos (`Mundo.sacar()`); una pieza con `reforzar` se pone encima de otra.
+- Arte: todo sale de `herramientas/generar_arte.py`; `guardar()` le aplica el color, `contorno()` el volumen y `sombra()` la sombra.
 
 ## Probar antes de entregar
     godot --headless --import .
@@ -59,5 +61,5 @@ Etapa 1 completa, más LAN cooperativo (2 a 4) mapa grande por zonas, 13 armas q
 escondites, meteoritos y aguas frescas (perks), cuatro dificultades, siete mascotas, hordas de hasta 140, vehículos, 7 tipos de zombie, 3 titanes,
 ataque aéreo, minimapa y salas por internet con código (falta publicar el servidor y poner su dirección). Noches que aguanta
 `pruebas/bot.tscn` (4 partidas, tope 15): Fácil 11 a 15+, Media 5 a 8, Difícil 3 a 6, Apocalipsis 2 a 4 (no usa vehículos, mascotas ni caza).
-Sigue la etapa 2: cofre, muro metálico, arte y
+Sigue la etapa 2: cofre, arte y
 música definitivos. Pendiente de decidir: nombre (provisional "Última Fogata"), anuncios y compra para quitarlos.

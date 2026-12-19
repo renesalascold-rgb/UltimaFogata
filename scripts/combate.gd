@@ -84,6 +84,11 @@ func _golpe(j: Jugador, arma: DatosArma, dir: Vector2) -> bool:
 		j.curar(2.0 * tocados.size())
 	if not tocados.is_empty() and j.cargar_especial():
 		_especial(j, arma, dir)
+	if tocados.is_empty() and j.vehiculo == null:
+		# Sin zombies enfrente, el golpe saca madera o chatarra. No gasta el arma.
+		var r := mundo.recurso_al_alcance(j.position, dir)
+		if r:
+			mundo.sacar(r)
 	return not tocados.is_empty()
 
 

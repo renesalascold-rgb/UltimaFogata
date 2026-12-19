@@ -465,6 +465,11 @@ func golpear() -> void:
 			_pausa_nada = 1.5
 			mundo.texto_flotante(position, "Nada a la vista", Interfaz.CLARO)
 		return
+	if z == null and vehiculo == null:
+		# Sin zombies cerca, se voltea al árbol o auto más cercano para sacarle algo.
+		var r := mundo.recurso_al_alcance(position)
+		if r:
+			_dir = position.direction_to(r.position)
 	var hacia := position.direction_to(z.position) if z else _dir
 	mostrar_golpe(hacia)
 	Canal.pedir("golpe", [hacia])
